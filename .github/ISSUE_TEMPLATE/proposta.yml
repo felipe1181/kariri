@@ -1,0 +1,21 @@
+name: Proposta
+description: Sugerir uma mudança na linguagem ou nas ferramentas
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Que problema isso resolve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposta
+    attributes:
+      label: Como funcionaria?
+      description: Se envolver sintaxe, mostre um exemplo em .kri.
+    validations:
+      required: true
+  - type: textarea
+    id: alternativas
+    attributes:
+      label: Alternativas consideradas

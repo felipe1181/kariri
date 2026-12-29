@@ -1,0 +1,11 @@
+name: Dúvida
+description: Pedir ajuda para usar o Kariri
+labels: ["question"]
+body:
+  - type: textarea
+    id: duvida
+    attributes:
+      label: Qual é a sua dúvida?
+      description: Conte o que você quer fazer e o que já tentou.
+    validations:
+      required: true
