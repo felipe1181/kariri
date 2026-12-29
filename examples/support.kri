@@ -1,0 +1,29 @@
+ai support(question: Str) -> Str {
+  model: fast
+  tools: [Order.find, refund]
+  budget: 0.02 usd
+  "Answer the customer using only the order data."
+}
+
+queue notify(t: Ticket) retry 5 {
+  mail.send(to: t.email, subject: "Ticket received", body: t.text)?
+}
+
+cron "0 3 * * *" {
+  Ticket.where(t => t.created < now() - 90d).delete()?
+}
+
+actor Room {
+  var members: {Id: Str} = {}
+
+  fn join(id: Id, name: Str) -> Int {
+    members[id] = name
+    members.len
+  }
+}
+
+test "urgent ticket goes first" {
+  mock triage => high
+  let t = post /tickets(email: "a@b.com", text: "site is down")?
+  assert t.priority == high
+}

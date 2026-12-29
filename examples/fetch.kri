@@ -1,0 +1,3 @@
+fn sizes(urls: [Str]) -> {Str: Int?} {
+  urls.par(max: 10, u => (u, http.get(u, timeout: 2s).ok()?.body.len)).to_map()
+}
