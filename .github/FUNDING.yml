@@ -1,4 +1,4 @@
-# O link só funciona depois que o perfil for aprovado em https://github.com/sponsors
+# This link only works once the profile is approved at https://github.com/sponsors
 github: felipe1181
-# Para outra plataforma, descomente e preencha:
-# custom: ["https://exemplo.com/apoie"]
+# To use another platform, uncomment and fill in:
+# custom: ["https://example.com/support"]

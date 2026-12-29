@@ -1,25 +1,25 @@
-name: Relatar bug
-description: Algo não funciona como deveria
+name: Bug report
+description: Something does not work as it should
 labels: ["bug"]
 body:
   - type: textarea
-    id: descricao
+    id: description
     attributes:
-      label: O que aconteceu?
-      description: Conte também o que você esperava.
+      label: What happened?
+      description: Also tell us what you expected.
     validations:
       required: true
   - type: textarea
-    id: reproducao
+    id: reproduction
     attributes:
-      label: Como reproduzir
-      description: Inclua o menor código .kri possível e o comando usado.
+      label: How to reproduce
+      description: Include the smallest possible .kri code and the command you used.
     validations:
       required: true
   - type: input
-    id: ambiente
+    id: environment
     attributes:
-      label: Versão e sistema
+      label: Version and system
       placeholder: kariri 0.1.0, Ubuntu 24.04
     validations:
       required: true

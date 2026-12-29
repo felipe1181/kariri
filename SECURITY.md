@@ -1,11 +1,11 @@
-# Segurança
+# Security
 
-Não abra uma issue pública para relatar uma vulnerabilidade.
+Do not open a public issue to report a vulnerability.
 
-Use o [relato privado do GitHub](https://github.com/felipe1181/kariri/security/advisories/new) e inclua:
+Use [GitHub's private reporting](https://github.com/felipe1181/kariri/security/advisories/new) and include:
 
-- o que acontece e qual é o impacto;
-- os passos para reproduzir;
-- a versão ou o commit afetado.
+- what happens and what the impact is;
+- the steps to reproduce it;
+- the affected version or commit.
 
-O projeto está em pré-alfa: só a branch `main` recebe correções, e ele ainda não deve ser usado em produção.
+The project is in pre-alpha: only the `main` branch receives fixes, and it should not be used in production yet.

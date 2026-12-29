@@ -2,7 +2,7 @@
 name = "kariri"
 version = "0.1.0"
 edition = "2021"
-description = "Compilador da linguagem de programação Kariri"
+description = "Compiler for the Kariri programming language"
 license = "MIT"
 repository = "https://github.com/felipe1181/kariri"
 readme = "README.md"

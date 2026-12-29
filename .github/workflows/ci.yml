@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  verificar:
+  check:
     strategy:
       fail-fast: false
       matrix:

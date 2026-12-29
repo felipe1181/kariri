@@ -1,52 +1,53 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-const AJUDA: &str = "\
-Kariri: linguagem de programação compilada
+const HELP: &str = "\
+Kariri: a compiled programming language
 
-Uso:
-  kariri run <arquivo.kri>    Compila e executa
-  kariri build <arquivo.kri>  Gera um binário nativo
-  kariri --version            Mostra a versão
-  kariri --help               Mostra esta ajuda
+Usage:
+  kariri run <file.kri>    Compile and run
+  kariri build <file.kri>  Build a native binary
+  kariri --version         Show the version
+  kariri --help            Show this help
 
-Pré-alfa: run e build ainda não foram implementados.";
+Pre-alpha: run and build are not implemented yet.";
 
-fn executar(args: &[String]) -> Result<String, String> {
+fn execute(args: &[String]) -> Result<String, String> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
-        [] | ["--help" | "-h"] => Ok(AJUDA.to_string()),
+        [] | ["--help" | "-h"] => Ok(HELP.to_string()),
         ["--version" | "-V"] => Ok(format!("kariri {}", env!("CARGO_PKG_VERSION"))),
-        [comando @ ("run" | "build"), arquivo] => {
-            validar_arquivo(Path::new(arquivo))?;
-            Err(format!("`kariri {comando}` ainda não foi implementado"))
+        [command @ ("run" | "build"), file] => {
+            validate_file(Path::new(file))?;
+            Err(format!("`kariri {command}` is not implemented yet"))
         }
-        [comando @ ("run" | "build"), ..] => Err(format!("uso: kariri {comando} <arquivo.kri>")),
-        [outro, ..] => Err(format!(
-            "comando desconhecido: `{outro}`. Veja `kariri --help`"
-        )),
+        [command @ ("run" | "build"), ..] => Err(format!("usage: kariri {command} <file.kri>")),
+        [other, ..] => Err(format!("unknown command: `{other}`. See `kariri --help`")),
     }
 }
 
-fn validar_arquivo(caminho: &Path) -> Result<(), String> {
-    if caminho.extension().is_none_or(|ext| ext != "kri") {
-        return Err(format!("`{}` não tem a extensão .kri", caminho.display()));
+fn validate_file(path: &Path) -> Result<(), String> {
+    if path.extension().is_none_or(|ext| ext != "kri") {
+        return Err(format!(
+            "`{}` does not have the .kri extension",
+            path.display()
+        ));
     }
-    if !caminho.is_file() {
-        return Err(format!("arquivo não encontrado: `{}`", caminho.display()));
+    if !path.is_file() {
+        return Err(format!("file not found: `{}`", path.display()));
     }
     Ok(())
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match executar(&args) {
-        Ok(texto) => {
-            println!("{texto}");
+    match execute(&args) {
+        Ok(text) => {
+            println!("{text}");
             ExitCode::SUCCESS
         }
-        Err(erro) => {
-            eprintln!("erro: {erro}");
+        Err(error) => {
+            eprintln!("error: {error}");
             ExitCode::FAILURE
         }
     }
@@ -56,30 +57,30 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
-    fn rodar(args: &[&str]) -> Result<String, String> {
+    fn run(args: &[&str]) -> Result<String, String> {
         let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-        executar(&args)
+        execute(&args)
     }
 
     #[test]
-    fn mostra_versao() {
-        assert!(rodar(&["--version"]).unwrap().starts_with("kariri "));
+    fn shows_version() {
+        assert!(run(&["--version"]).unwrap().starts_with("kariri "));
     }
 
     #[test]
-    fn recusa_outra_extensao() {
-        assert!(rodar(&["run", "ola.txt"]).unwrap_err().contains(".kri"));
+    fn rejects_other_extensions() {
+        assert!(run(&["run", "hello.txt"]).unwrap_err().contains(".kri"));
     }
 
     #[test]
-    fn avisa_arquivo_inexistente() {
-        assert!(rodar(&["build", "nao-existe.kri"])
+    fn reports_missing_file() {
+        assert!(run(&["build", "missing.kri"])
             .unwrap_err()
-            .contains("não encontrado"));
+            .contains("not found"));
     }
 
     #[test]
-    fn recusa_comando_desconhecido() {
-        assert!(rodar(&["dancar"]).unwrap_err().contains("desconhecido"));
+    fn rejects_unknown_command() {
+        assert!(run(&["dance"]).unwrap_err().contains("unknown"));
     }
 }

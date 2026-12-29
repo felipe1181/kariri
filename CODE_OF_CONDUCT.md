@@ -1,21 +1,21 @@
-# Código de conduta
+# Code of Conduct
 
-Queremos uma comunidade em que qualquer pessoa possa participar com segurança, seja qual for sua origem, sotaque, raça, etnia, gênero, orientação sexual, religião, deficiência, idade ou experiência.
+We want a community where anyone can take part safely, whatever their origin, accent, race, ethnicity, gender, sexual orientation, religion, disability, age or experience.
 
-## Esperamos
+## What we expect
 
-- Respeito e paciência, principalmente com quem está começando
-- Críticas ao trabalho, nunca à pessoa
-- Disposição para ouvir e corrigir erros
+- Respect and patience, especially with people who are just starting out
+- Criticism of the work, never of the person
+- Willingness to listen and to correct mistakes
 
-## Não aceitamos
+## What we do not accept
 
-- Assédio, ameaças, ofensas ou discriminação
-- Conteúdo ou investidas sexuais
-- Divulgação de dados pessoais de alguém sem permissão
+- Harassment, threats, insults or discrimination
+- Sexual content or advances
+- Sharing someone's personal information without permission
 
-## Como relatar
+## Reporting
 
-Fale em particular com [@felipe1181](https://github.com/felipe1181) por um dos contatos do perfil. Não exponha a situação em uma issue pública. O relato será tratado com discrição.
+Contact [@felipe1181](https://github.com/felipe1181) privately through one of the contacts on the profile. Do not describe the situation in a public issue. Reports will be handled with discretion.
 
-Quem mantém o projeto pode remover conteúdo, advertir, suspender ou banir, conforme a gravidade.
+Maintainers may remove content, warn, suspend or ban, depending on severity.

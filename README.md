@@ -1,19 +1,19 @@
 # Kariri
 
-Linguagem de programação compilada, performática e de código aberto, feita no Cariri cearense.
+A compiled, high-performance, open source programming language made in Cariri, Ceará, Brazil.
 
-> **Status: pré-alfa.** O projeto está começando. Hoje existe só a base do comando `kariri`; o compilador ainda não foi implementado.
+> **Status: pre-alpha.** The project is just getting started. Only the foundation of the `kariri` command exists today; the compiler has not been implemented yet.
 
-## Objetivos
+## Goals
 
-- Compilar para binário nativo, com desempenho próximo de C, Rust e Go
-- Servir para back-end, funções no servidor e, mais adiante, front-end via WebAssembly
-- Oferecer concorrência simples e resistente a falhas, inspirada em Erlang
-- Ter mensagens de erro claras
+- Compile to native binaries, with performance close to C, Rust and Go
+- Support back ends, server functions and, later on, front ends through WebAssembly
+- Offer simple, fault-tolerant concurrency inspired by Erlang
+- Provide clear error messages
 
-## Como experimentar
+## Try it
 
-Você precisa do [Rust](https://www.rust-lang.org/tools/install).
+You need [Rust](https://www.rust-lang.org/tools/install).
 
 ```sh
 git clone https://github.com/felipe1181/kariri.git
@@ -21,29 +21,29 @@ cd kariri
 cargo run -- --help
 ```
 
-Arquivos da linguagem usam a extensão `.kri`.
+Kariri source files use the `.kri` extension.
 
-## Roteiro
+## Roadmap
 
-- [x] Base do comando `kariri`
-- [ ] Definição da sintaxe
-- [ ] Analisador léxico e sintático
-- [ ] Verificação de tipos
-- [ ] Variáveis, funções, `if`, laços e `print`
-- [ ] Geração de binário nativo
-- [ ] Concorrência
+- [x] Foundation of the `kariri` command
+- [ ] Syntax definition
+- [ ] Lexer and parser
+- [ ] Type checking
+- [ ] Variables, functions, `if`, loops and `print`
+- [ ] Native binary generation
+- [ ] Concurrency
 - [ ] WebAssembly
 
-## Participe
+## Get involved
 
-- Quer contribuir? Leia o [CONTRIBUTING.md](CONTRIBUTING.md).
-- Precisa de ajuda? Veja o [SUPPORT.md](SUPPORT.md).
-- Achou uma falha de segurança? Siga o [SECURITY.md](SECURITY.md).
+- Want to contribute? Read [CONTRIBUTING.md](CONTRIBUTING.md).
+- Need help? See [SUPPORT.md](SUPPORT.md).
+- Found a security issue? Follow [SECURITY.md](SECURITY.md).
 
-## Sobre o nome
+## About the name
 
-Kariri é o nome de povos indígenas do Nordeste e está na origem do nome da região do Cariri. O projeto usa o nome com respeito, não fala em nome desses povos e está aberto a ouvir as comunidades Kariri sobre esse uso.
+Kariri is the name of Indigenous peoples of Northeastern Brazil and the origin of the name of the Cariri region. The project uses the name with respect, does not speak on behalf of these peoples, and is open to hearing from Kariri communities about its use.
 
-## Licença
+## License
 
 [MIT](LICENSE)

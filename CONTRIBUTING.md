@@ -1,17 +1,17 @@
-# Como contribuir
+# Contributing
 
-Toda ajuda é bem-vinda: código, documentação, testes, ideias e relatos de bugs. Issues e pull requests podem ser em português ou inglês.
+All help is welcome: code, documentation, tests, ideas and bug reports. Please write issues and pull requests in English so that everyone can follow along.
 
-## Antes de começar
+## Before you start
 
-- Para correções pequenas, abra o pull request direto.
-- Para mudanças na sintaxe ou no comportamento da linguagem, abra antes uma issue de proposta.
+- For small fixes, open a pull request directly.
+- For changes to the syntax or behavior of the language, open a proposal issue first.
 
-## Passo a passo
+## Steps
 
-1. Faça um fork e crie uma branch.
-2. Faça a mudança e inclua testes quando ela alterar o comportamento.
-3. Rode as verificações:
+1. Fork the repository and create a branch.
+2. Make your change, and include tests when it affects behavior.
+3. Run the checks:
 
    ```sh
    cargo fmt --check
@@ -19,6 +19,6 @@ Toda ajuda é bem-vinda: código, documentação, testes, ideias e relatos de bu
    cargo test
    ```
 
-4. Abra o pull request explicando o que mudou e por quê.
+4. Open a pull request explaining what changed and why.
 
-Ao contribuir, você concorda em licenciar sua contribuição sob a [licença MIT](LICENSE) e em seguir o [código de conduta](CODE_OF_CONDUCT.md).
+By contributing, you agree to license your contribution under the [MIT license](LICENSE) and to follow the [code of conduct](CODE_OF_CONDUCT.md).
