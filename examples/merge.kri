@@ -1,0 +1,13 @@
+type Span = { start: Int, end: Int }
+
+fn merge(spans: [Span]) -> [Span] {
+  var out: [Span] = []
+  for s in spans.sort(s => s.start) {
+    if out.last is some(prev) && s.start <= prev.end {
+      out[-1].end = max(prev.end, s.end)
+    } else {
+      out.push(s)
+    }
+  }
+  out
+}

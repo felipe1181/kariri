@@ -2,7 +2,7 @@
 
 A compiled, high-performance, open source programming language made in Cariri, Ceará, Brazil.
 
-> **Status: pre-alpha.** The project is just getting started. Only the foundation of the `kariri` command exists today; the compiler has not been implemented yet.
+> **Status: pre-alpha.** The project is just getting started. `kariri check` finds syntax errors today; types are not verified and programs cannot run yet.
 
 ## Goals
 
@@ -18,16 +18,16 @@ You need [Rust](https://www.rust-lang.org/tools/install).
 ```sh
 git clone https://github.com/felipe1181/kariri.git
 cd kariri
-cargo run -- --help
+cargo run -- check examples/tickets.kri
 ```
 
-Kariri source files use the `.kri` extension.
+Kariri source files use the `.kri` extension. The grammar is in [docs/syntax.md](docs/syntax.md).
 
 ## Roadmap
 
 - [x] Foundation of the `kariri` command
-- [ ] Syntax definition
-- [ ] Lexer and parser
+- [x] First version of the syntax
+- [x] Lexer and parser
 - [ ] Type checking
 - [ ] Variables, functions, `if`, loops and `print`
 - [ ] Native binary generation

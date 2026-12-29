@@ -1,3 +1,4 @@
+use kariri::parser::parse;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -5,6 +6,7 @@ const HELP: &str = "\
 Kariri: a compiled programming language
 
 Usage:
+  kariri check <file.kri>  Look for syntax errors
   kariri run <file.kri>    Compile and run
   kariri build <file.kri>  Build a native binary
   kariri --version         Show the version
@@ -17,12 +19,25 @@ fn execute(args: &[String]) -> Result<String, String> {
     match args.as_slice() {
         [] | ["--help" | "-h"] => Ok(HELP.to_string()),
         ["--version" | "-V"] => Ok(format!("kariri {}", env!("CARGO_PKG_VERSION"))),
+        ["check", file] => check(file),
         [command @ ("run" | "build"), file] => {
             validate_file(Path::new(file))?;
             Err(format!("`kariri {command}` is not implemented yet"))
         }
-        [command @ ("run" | "build"), ..] => Err(format!("usage: kariri {command} <file.kri>")),
+        [command @ ("check" | "run" | "build"), ..] => {
+            Err(format!("usage: kariri {command} <file.kri>"))
+        }
         [other, ..] => Err(format!("unknown command: `{other}`. See `kariri --help`")),
+    }
+}
+
+fn check(file: &str) -> Result<String, String> {
+    validate_file(Path::new(file))?;
+    let source =
+        std::fs::read_to_string(file).map_err(|error| format!("cannot read `{file}`: {error}"))?;
+    match parse(&source) {
+        Ok(_) => Ok(format!("{file}: no syntax errors")),
+        Err(diagnostic) => Err(diagnostic.render(file, &source)),
     }
 }
 
@@ -77,6 +92,11 @@ mod tests {
         assert!(run(&["build", "missing.kri"])
             .unwrap_err()
             .contains("not found"));
+    }
+
+    #[test]
+    fn checks_a_file() {
+        assert!(run(&["check", "examples/tickets.kri"]).is_ok());
     }
 
     #[test]

@@ -8,3 +8,19 @@ repository = "https://github.com/felipe1181/kariri"
 readme = "README.md"
 
 [dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+warnings = "deny"
+
+[lints.clippy]
+as_conversions = "deny"
+cognitive_complexity = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+too_many_lines = "deny"
+unwrap_used = "deny"
+
+[profile.release]
+overflow-checks = true

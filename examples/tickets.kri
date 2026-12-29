@@ -1,0 +1,30 @@
+type Priority = low | normal | high
+
+table Ticket {
+  id: Id
+  email: Email
+  text: Str(1..4000)
+  priority: Priority
+  created: Time = now()
+}
+
+ai triage(text: Str) -> Priority {
+  "Classify the urgency of this support ticket."
+}
+
+api /tickets public {
+  post (email: Email, text: Str(1..4000)) -> Ticket! {
+    let priority = triage(text)?
+    Ticket.insert(email, text, priority)
+  }
+
+  get (priority: Priority?, limit: Int(1..100) = 20) -> [Ticket]! {
+    Ticket.where(t => priority == none || t.priority == priority)
+      .sort(desc: t => t.created)
+      .take(limit)
+  }
+
+  get /:id (id: Id) -> Ticket! {
+    Ticket.find(id)
+  }
+}
