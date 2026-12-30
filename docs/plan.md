@@ -95,7 +95,7 @@ Activities in green are done.
 | 2.13 | `raw`, `struct` and `extern "C"` | L | 2.6 | Free | | [0009](../specs/0009-raw-layer.md) |
 | 2.14 | `kariri guide <topic>`, with the list of methods taken from the checker | M | 1.8 | Free | | [0003](../specs/0003-agent-tools.md) |
 | 2.15 | `kariri init`, with short instructions for agents | S | 1.8 | Free | | [0003](../specs/0003-agent-tools.md) |
-| 2.16 | The checker hands over the type of each expression and the meaning of each name | M | 2.1 | Free | | [0012](../specs/0012-intermediate-representation.md) |
+| 2.16 | The checker hands over the type of each expression and the meaning of each name | M | 2.1 | Done | felipe1181 | [0012](../specs/0012-intermediate-representation.md) |
 | 2.17 | Decide how Cranelift passes the dependency gate | S | 2.1 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.18 | Maps | M | 2.5 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.19 | Members of lists, maps and text, such as `map`, `sort` and `split` | L | 2.18 | Free | | [0005](../specs/0005-native-binary.md) |
@@ -116,7 +116,7 @@ flowchart LR
   b19 --> b9
 
   classDef done fill:#d9f2e3,stroke:#2f855a,color:#1a202c
-  class b1 done
+  class b1,b16 done
 ```
 
 ## Stage 3. Service

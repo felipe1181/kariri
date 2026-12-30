@@ -26,6 +26,7 @@ pub fn parse(source: &str) -> Result<Vec<Item>> {
         next: 0,
         depth: 0,
         links: 0,
+        expressions: 0,
     };
     parser.program()
 }
@@ -36,6 +37,8 @@ struct Parser {
     depth: usize,
     /// Operators and calls between the current token and the declaration.
     links: usize,
+    /// How many expressions were read so far.
+    expressions: usize,
 }
 
 impl Parser {

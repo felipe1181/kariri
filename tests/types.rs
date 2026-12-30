@@ -42,6 +42,8 @@ actor Counter {
 fn errors(source: &str) -> Vec<String> {
     match parse(source) {
         Ok(items) => check(&items)
+            .err()
+            .unwrap_or_default()
             .iter()
             .map(|error| error.render("test.kri", source))
             .collect(),

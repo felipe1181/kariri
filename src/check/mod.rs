@@ -5,6 +5,7 @@ mod builtins;
 mod calls;
 mod effects;
 mod expressions;
+mod facts;
 mod items;
 mod matching;
 mod methods;
@@ -16,29 +17,37 @@ mod signature;
 mod statements;
 mod suggest;
 mod symbols;
-mod ty;
+pub mod ty;
 
 use crate::ast::{Item, ItemKind};
 use crate::diagnostic::Diagnostic;
 use effects::{unsafe_calls, Effects};
+pub use facts::{Facts, Meaning};
 use scope::Scopes;
 use symbols::Symbols;
 use ty::Ty;
 
-pub fn check(items: &[Item]) -> Vec<Diagnostic> {
+/// Gives what it learned about a correct program, or its errors.
+pub fn check(items: &[Item]) -> Result<Facts, Vec<Diagnostic>> {
     let symbols = match Symbols::collect(items) {
         Ok(symbols) => symbols,
-        Err(error) => return vec![error],
+        Err(error) => return Err(vec![error]),
     };
     let mut errors = Vec::new();
     let mut effects = Vec::new();
+    let mut facts = Facts::default();
     for item in items {
         let mut checker = Checker::new(&symbols);
         errors.extend(checker.item(item).err());
         effects.push((callable_name(item), checker.effects));
+        facts.append(checker.facts);
     }
     errors.extend(unsafe_calls(&effects));
-    errors
+    if errors.is_empty() {
+        Ok(facts)
+    } else {
+        Err(errors)
+    }
 }
 
 fn callable_name(item: &Item) -> Option<&str> {
@@ -63,6 +72,7 @@ struct Checker<'a> {
     in_test: bool,
     in_atomic: bool,
     effects: Effects,
+    facts: Facts,
 }
 
 impl<'a> Checker<'a> {
@@ -76,6 +86,7 @@ impl<'a> Checker<'a> {
             in_test: false,
             in_atomic: false,
             effects: Effects::default(),
+            facts: Facts::default(),
         }
     }
 }

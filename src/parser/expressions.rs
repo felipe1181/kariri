@@ -1,8 +1,8 @@
 //! Expressions.
 
 use super::Parser;
-use crate::ast::{Argument, Expr, ExprKind, Pattern};
-use crate::diagnostic::Result;
+use crate::ast::{Argument, Expr, ExprId, ExprKind, Pattern};
+use crate::diagnostic::{Position, Result};
 use crate::token::{Keyword, Symbol, TokenKind};
 
 /// Binding strength of each binary operator. Higher binds tighter.
@@ -26,6 +26,13 @@ const fn strength(symbol: Symbol) -> Option<u8> {
 const COMPARISON: u8 = 3;
 
 impl Parser {
+    /// Builds an expression with a number that no other one has.
+    fn numbered(&mut self, position: Position, kind: ExprKind) -> Expr {
+        let id = ExprId(self.expressions);
+        self.expressions += 1;
+        Expr { id, position, kind }
+    }
+
     pub(super) fn expression(&mut self) -> Result<Expr> {
         self.nested(|p| p.binary(0))
     }
@@ -41,7 +48,7 @@ impl Parser {
                     value: Box::new(left),
                     pattern: self.pattern()?,
                 };
-                left = Expr { position, kind };
+                left = self.numbered(position, kind);
                 continue;
             }
             let TokenKind::Symbol(operator) = *self.peek() else {
@@ -58,7 +65,7 @@ impl Parser {
                 left: Box::new(left),
                 right: Box::new(self.binary(strength)?),
             };
-            left = Expr { position, kind };
+            left = self.numbered(position, kind);
         }
     }
 
@@ -74,7 +81,7 @@ impl Parser {
         self.advance();
         let value = Box::new(self.nested(Self::unary)?);
         let kind = ExprKind::Unary { operator, value };
-        Ok(Expr { position, kind })
+        Ok(self.numbered(position, kind))
     }
 
     fn postfix(&mut self) -> Result<Expr> {
@@ -107,7 +114,7 @@ impl Parser {
                 _ => return Ok(*value),
             };
             self.link()?;
-            expr = Expr { position, kind };
+            expr = self.numbered(position, kind);
         }
     }
 
@@ -183,7 +190,7 @@ impl Parser {
             TokenKind::Keyword(Keyword::Match) => self.match_expression()?,
             _ => self.request()?,
         };
-        Ok(Expr { position, kind })
+        Ok(self.numbered(position, kind))
     }
 
     /// Consumes a literal if one comes next.
@@ -206,7 +213,7 @@ impl Parser {
                 kind = ExprKind::Money(amount);
             }
         }
-        Some(Expr { position, kind })
+        Some(self.numbered(position, kind))
     }
 
     fn name_or_lambda(&mut self) -> Result<ExprKind> {
@@ -231,7 +238,7 @@ impl Parser {
         }
         let position = self.position();
         let kind = ExprKind::Block(self.block()?);
-        Ok(Expr { position, kind })
+        Ok(self.numbered(position, kind))
     }
 
     /// Reads a grouped expression, a tuple or the parameters of a lambda.
@@ -302,7 +309,7 @@ impl Parser {
         } else {
             ExprKind::Block(self.block()?)
         };
-        Ok(Expr { position, kind })
+        Ok(self.numbered(position, kind))
     }
 
     fn match_expression(&mut self) -> Result<ExprKind> {

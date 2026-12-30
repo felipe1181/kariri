@@ -15,7 +15,7 @@ A spec says how a feature must behave and how to prove it works. It is written b
 | [0009](0009-raw-layer.md) | Low-level layer | Draft |
 | [0010](0010-cloud-packages.md) | Cloud packages | Draft |
 | [0011](0011-compiler-in-kariri.md) | Compiler in Kariri | Draft |
-| [0012](0012-intermediate-representation.md) | Intermediate representation | Approved |
+| [0012](0012-intermediate-representation.md) | Intermediate representation | In progress |
 
 The [plan](../docs/plan.md) says who builds each part and when.
 

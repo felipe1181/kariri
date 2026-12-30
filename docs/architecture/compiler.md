@@ -75,7 +75,7 @@ sequenceDiagram
   else The syntax is right
     Parser-->>Main: Syntax tree
     Main->>Check: check(items)
-    Check-->>Main: First error of each declaration, or none
+    Check-->>Main: First error of each declaration, or the facts
   end
   Main-->>User: Errors with line and fix, or "no errors"
 ```

@@ -3,13 +3,20 @@
 use super::builtins::{module, FUNCTIONS};
 use super::symbols::{unknown, Declared};
 use super::ty::Ty;
-use super::Checker;
+use super::{Checker, Meaning};
+use crate::ast::Expr;
 use crate::diagnostic::{Diagnostic, Position, Result};
 
 impl Checker<'_> {
-    pub(super) fn name(&mut self, position: Position, name: &str, want: Option<&Ty>) -> Result<Ty> {
+    pub(super) fn name(&mut self, expr: &Expr, name: &str, want: Option<&Ty>) -> Result<Ty> {
+        let (ty, meaning) = self.look_up(expr.position, name, want)?;
+        self.facts.set_meaning(expr.id, meaning);
+        Ok(ty)
+    }
+
+    fn look_up(&self, position: Position, name: &str, want: Option<&Ty>) -> Result<(Ty, Meaning)> {
         if let Some(ty) = self.scopes.get(name) {
-            return Ok(ty.clone());
+            return Ok((ty.clone(), Meaning::Variable));
         }
         if let Some(owner) = self.variant_owner(position, name, want)? {
             let needs_values = self
@@ -21,14 +28,15 @@ impl Checker<'_> {
                 let message = format!("`{name}` needs its values in parentheses");
                 return Err(Diagnostic::new(position, message));
             }
-            return Ok(Ty::Named(owner.to_string()));
+            let ty = Ty::Named(owner.to_string());
+            return Ok((ty, Meaning::Variant(owner.to_string())));
         }
         if let Some(module) = module(name) {
-            return Ok(Ty::Module(module));
+            return Ok((Ty::Module(module), Meaning::Module));
         }
         match self.symbols.types.get(name) {
-            Some(Declared::Table(_)) => Ok(Ty::Table(name.to_string())),
-            Some(Declared::Actor(_)) => Ok(Ty::Actors(name.to_string())),
+            Some(Declared::Table(_)) => Ok((Ty::Table(name.to_string()), Meaning::Table)),
+            Some(Declared::Actor(_)) => Ok((Ty::Actors(name.to_string()), Meaning::Actor)),
             Some(_) => Err(Diagnostic::new(
                 position,
                 format!("`{name}` is a type, not a value"),

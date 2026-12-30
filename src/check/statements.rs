@@ -159,6 +159,12 @@ impl Checker<'_> {
     /// Checks something that is about to change and gives its type. An entry of
     /// a map can be created, but reading it first may find nothing.
     fn place(&mut self, target: &Expr, reads: bool) -> Result<Ty> {
+        let ty = self.place_type(target, reads)?;
+        self.facts.set_type(target.id, &ty);
+        Ok(ty)
+    }
+
+    fn place_type(&mut self, target: &Expr, reads: bool) -> Result<Ty> {
         match &target.kind {
             ExprKind::Name(name) => {
                 self.scopes.check_mutable(target.position, name)?;

@@ -41,7 +41,7 @@ fn check(file: &str) -> Result<String, String> {
     let source =
         std::fs::read_to_string(file).map_err(|error| format!("cannot read `{file}`: {error}"))?;
     let errors = match parse(&source) {
-        Ok(items) => check_types(&items),
+        Ok(items) => check_types(&items).err().unwrap_or_default(),
         Err(error) => vec![error],
     };
     if errors.is_empty() {
