@@ -16,7 +16,7 @@ const SETTINGS: &[&str] = &["model", "tools", "budget"];
 const MODELS: &[&str] = &["fast", "smart"];
 
 impl Checker<'_> {
-    pub(super) fn item(mut self, item: &Item) -> Result<()> {
+    pub(super) fn item(&mut self, item: &Item) -> Result<()> {
         let position = item.position;
         match &item.kind {
             ItemKind::Type { body, .. } => self.type_body(body, position),
@@ -60,6 +60,13 @@ impl Checker<'_> {
 
     fn table(&mut self, position: Position, name: &str, fields: &[Field]) -> Result<()> {
         self.fields(fields)?;
+        for field in fields.iter().filter(|field| field.unique) {
+            let ty = self.symbols.resolve(&field.ty, field.position)?;
+            if !self.symbols.can_be_key(ty.core()) {
+                let message = format!("{ty} cannot be unique");
+                return Err(Diagnostic::new(field.position, message));
+            }
+        }
         let id = fields.iter().find(|field| field.name == "id");
         let id = id.map(|field| self.symbols.resolve(&field.ty, field.position));
         if !matches!(id, Some(Ok(Ty::Id))) {
@@ -132,6 +139,7 @@ impl Checker<'_> {
     }
 
     fn ai(&mut self, ai: &Ai, position: Position) -> Result<()> {
+        self.effects.leaves_database = true;
         self.params(&ai.params)?;
         for param in self.symbols.params(&ai.params)? {
             if self.symbols.holds_secret(&param.ty) {
@@ -269,5 +277,5 @@ fn check_schedule(schedule: &str, position: Position) -> Result<()> {
 /// Whether the block ends in a call, whose failure can be passed on.
 fn ends_in_call(block: &Block) -> bool {
     let last = block.last().map(|last| &last.kind);
-    matches!(last, Some(StmtKind::Expr(expr)) if matches!(expr.kind, ExprKind::Call { .. }))
+    matches!(last, Some(StmtKind::Expr(expr)) if matches!(expr.kind, ExprKind::Call { .. } | ExprKind::Atomic(_)))
 }

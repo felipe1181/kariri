@@ -1,6 +1,7 @@
 //! Checks fields, calls and their arguments.
 
 use super::builtins::{module_functions, FUNCTIONS};
+use super::effects::not_undone;
 use super::methods::{fields, is_number, methods, Method, Returns, WithFunction, CHANGES_RECEIVER};
 use super::mismatch::{mismatch, unwrapping};
 use super::signature::{Param, Signature};
@@ -48,6 +49,7 @@ impl Checker<'_> {
             ));
         }
         if let Some(signature) = self.symbols.functions.get(name) {
+            self.record_call(position, name);
             return self.arguments(position, name, signature, args);
         }
         if FUNCTIONS.contains(&name) {
@@ -78,6 +80,9 @@ impl Checker<'_> {
         hint: Option<&Ty>,
     ) -> Result<Ty> {
         let position = receiver.position;
+        if matches!(owner, Ty::Module(_) | Ty::Actor(_)) {
+            self.leave_database(position, owner)?;
+        }
         if let Ty::Module(module) = owner {
             let functions = module_functions(*module);
             let Some((_, signature)) = functions.iter().find(|(known, _)| *known == name) else {
@@ -111,6 +116,21 @@ impl Checker<'_> {
                 Err(no_member(position, owner, "method", name, known))
             }
         }
+    }
+
+    fn record_call(&mut self, position: Position, name: &str) {
+        self.effects.calls.insert(name.to_string());
+        if self.in_atomic {
+            self.effects.atomic_calls.push((position, name.to_string()));
+        }
+    }
+
+    fn leave_database(&mut self, position: Position, owner: &Ty) -> Result<()> {
+        if self.in_atomic {
+            return Err(not_undone(position, &format!("`{owner}`")));
+        }
+        self.effects.leaves_database = true;
+        Ok(())
     }
 
     /// Reads JSON into the type that the code around it asks for.
@@ -214,6 +234,7 @@ impl Checker<'_> {
         let Some(signature) = self.symbols.functions.get(name) else {
             return Err(self.unknown_name(position, name));
         };
+        self.record_call(position, name);
         match signature.params.as_slice() {
             [param] if input.fits(&param.ty) => Ok(signature.result.clone()),
             _ => Err(Diagnostic::new(

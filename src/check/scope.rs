@@ -33,8 +33,8 @@ impl Scopes {
         self.levels.pop();
     }
 
-    /// Starts a parallel task, which can read outer variables but not change
-    /// them. Returns what `end_task` needs.
+    /// Starts code that may run in parallel or more than once. It can read outer
+    /// variables but not change them. Returns what `end_task` needs.
     pub fn start_task(&mut self) -> usize {
         std::mem::replace(&mut self.shared, self.levels.len())
     }
@@ -80,9 +80,11 @@ impl Scopes {
             }
             Some((depth, _)) if depth < self.shared => Err(Diagnostic::new(
                 position,
-                format!("`{name}` is shared by parallel tasks and cannot change here"),
+                format!(
+                    "`{name}` cannot change here: this code may run in parallel or more than once"
+                ),
             )
-            .with_help("return a value from each task and combine the results")),
+            .with_help("make the new value the result of the code, and use it outside")),
             _ => Ok(()),
         }
     }

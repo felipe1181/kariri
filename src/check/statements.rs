@@ -201,7 +201,7 @@ impl Checker<'_> {
         let Some(result) = self.result.clone() else {
             return Err(Diagnostic::new(
                 position,
-                "`return` cannot leave a function written with `=>`",
+                "`return` cannot leave `atomic` or a function written with `=>`",
             )
             .with_help("make the last line the result"));
         };

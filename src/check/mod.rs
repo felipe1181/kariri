@@ -3,6 +3,7 @@
 
 mod builtins;
 mod calls;
+mod effects;
 mod expressions;
 mod items;
 mod matching;
@@ -17,8 +18,9 @@ mod suggest;
 mod symbols;
 mod ty;
 
-use crate::ast::Item;
+use crate::ast::{Item, ItemKind};
 use crate::diagnostic::Diagnostic;
+use effects::{unsafe_calls, Effects};
 use scope::Scopes;
 use symbols::Symbols;
 use ty::Ty;
@@ -28,10 +30,23 @@ pub fn check(items: &[Item]) -> Vec<Diagnostic> {
         Ok(symbols) => symbols,
         Err(error) => return vec![error],
     };
-    items
-        .iter()
-        .filter_map(|item| Checker::new(&symbols).item(item).err())
-        .collect()
+    let mut errors = Vec::new();
+    let mut effects = Vec::new();
+    for item in items {
+        let mut checker = Checker::new(&symbols);
+        errors.extend(checker.item(item).err());
+        effects.push((callable_name(item), checker.effects));
+    }
+    errors.extend(unsafe_calls(&effects));
+    errors
+}
+
+fn callable_name(item: &Item) -> Option<&str> {
+    match &item.kind {
+        ItemKind::Function(function) => Some(&function.name),
+        ItemKind::Ai(ai) => Some(&ai.name),
+        _ => None,
+    }
 }
 
 /// Checks one declaration.
@@ -46,6 +61,8 @@ struct Checker<'a> {
     in_loop: bool,
     /// `mock` and calls to routes exist only in tests.
     in_test: bool,
+    in_atomic: bool,
+    effects: Effects,
 }
 
 impl<'a> Checker<'a> {
@@ -57,6 +74,8 @@ impl<'a> Checker<'a> {
             can_fail: true,
             in_loop: false,
             in_test: false,
+            in_atomic: false,
+            effects: Effects::default(),
         }
     }
 }

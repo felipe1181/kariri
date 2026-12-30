@@ -9,14 +9,14 @@ This is the grammar that `kariri check` accepts today. For a quick start, read t
 - Types start with a capital letter. Variables, functions, fields and variants start in lower case.
 - Durations are `ms`, `s`, `m`, `h` and `d`, as in `90d`. Amounts of money are written `0.02 usd`.
 - Text is written `"..."`, with the escapes `\n`, `\t`, `\"` and `\\`.
-- These words are reserved, except after a dot: `fn let var if else for in while break continue match return is true false none assert mock get post put patch delete`.
+- These words are reserved, except after a dot: `fn let var if else for in while break continue match return is true false none atomic assert mock get post put patch delete`.
 
 ## Declarations
 
 ```ebnf
 file     = { item newline } ;
 item     = "type" Name "=" ( variants | type )
-         | "table" Name "{" { field newline } "}"
+         | "table" Name "{" { column newline } "}"
          | "fn" name params [ "->" type ] block
          | "ai" name params "->" type "{" { name ":" expr newline } text "}"
          | "api" path access "{" { route newline } "}"
@@ -28,6 +28,7 @@ variants = variant { "|" variant } ;
 variant  = name [ params ] ;
 params   = "(" [ field { "," field } ] ")" ;
 field    = name ":" type [ "=" expr ] ;
+column   = field [ "unique" ] ;
 access   = "public" | "auth" name ;
 route    = method path params [ "->" type ] block ;
 method   = "get" | "post" | "put" | "patch" | "delete" ;
@@ -86,6 +87,7 @@ primary = literal | name | "[" ... "]" | "{" expr ":" expr ... "}" | "(" ... ")"
         | ( name | "(" names ")" ) "=>" ( expr | block )
         | "if" expr block [ "else" ( if | block ) ]
         | "match" expr "{" { pattern "=>" ( expr | block ) newline } "}"
+        | "atomic" block
         | method path "(" arguments ")" ;
 pattern = "_" | literal | name [ "(" pattern { "," pattern } ")" ] ;
 ```

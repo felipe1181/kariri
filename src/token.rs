@@ -59,6 +59,7 @@ spelled! {
         True => "true",
         False => "false",
         None => "none",
+        Atomic => "atomic",
         Assert => "assert",
         Mock => "mock",
         Get => "get",

@@ -15,10 +15,12 @@ ai support(question: Str) -> Str {
 }
 
 fn refund(id: Id) -> Order! {
-  let order = Order.find(id)?
-  if order.refunded { fail("already refunded", status: 409) }
-  notify(order.email, "Refund of " + order.total.to_str())?
-  order.update(refunded: true)
+  atomic {
+    let order = Order.find(id)?
+    if order.refunded { fail("already refunded", status: 409) }
+    notify(order.email, "Refund of " + order.total.to_str())?
+    order.update(refunded: true)
+  }
 }
 
 queue notify(to: Email, text: Str) retry 5 {

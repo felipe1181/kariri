@@ -143,6 +143,7 @@ impl Checker<'_> {
             )
             .with_help("pass it to a method, as in `list.map(x => x + 1)`")),
             ExprKind::Block(block) => self.block(block, want),
+            ExprKind::Atomic(block) => self.atomic(position, block, hint),
             ExprKind::If {
                 condition,
                 then,
@@ -152,6 +153,32 @@ impl Checker<'_> {
             ExprKind::Request { method, path, args } => self.request(position, *method, path, args),
             _ => literal(expr, hint),
         }
+    }
+
+    /// Checks a transaction. When two of them conflict, one runs again, so it
+    /// can change nothing but the database.
+    fn atomic(&mut self, position: Position, block: &Block, hint: Option<&Ty>) -> Result<Ty> {
+        if self.in_atomic {
+            return Err(Diagnostic::new(
+                position,
+                "this code is already inside `atomic`",
+            ));
+        }
+        self.in_atomic = true;
+        let can_fail = std::mem::replace(&mut self.can_fail, true);
+        let result = self.result.take();
+        let in_loop = std::mem::replace(&mut self.in_loop, false);
+        let shared = self.scopes.start_task();
+        let found = self.block(block, Want::Value(hint))?;
+        self.scopes.end_task(shared);
+        self.in_loop = in_loop;
+        self.result = result;
+        self.can_fail = can_fail;
+        self.in_atomic = false;
+        Ok(match found {
+            Ty::Query(table) => Ty::fallible(Ty::list(Ty::Named(table))),
+            _ => Ty::fallible(found),
+        })
     }
 
     fn list(&mut self, items: &[Expr], hint: Option<&Ty>) -> Result<Ty> {

@@ -176,6 +176,10 @@ impl Parser {
                 ExprKind::Map(self.comma_separated(Symbol::CloseBrace, Self::map_entry)?)
             }
             TokenKind::Keyword(Keyword::If) => self.if_expression()?,
+            TokenKind::Keyword(Keyword::Atomic) => {
+                self.advance();
+                ExprKind::Atomic(self.block()?)
+            }
             TokenKind::Keyword(Keyword::Match) => self.match_expression()?,
             _ => self.request()?,
         };

@@ -9,7 +9,7 @@ One large model, which had never seen Kariri, answered with only the guide and t
 | 1 | 45 of 50 |
 | 2 | 50 of 50 |
 
-A review by hand of the 50 answers found that they do what was asked for one caller at a time. Five of them (28, 32, 33, 36 and 38) read a row and then write based on it, so two requests at the same moment can break the rule they enforce. The language has no transaction or `unique` column yet to prevent it.
+A review by hand of the 50 answers found that they do what was asked for one caller at a time. Five of them (28, 32, 33, 36 and 38) read a row and then write based on it, so two requests at the same moment can break the rule they enforce. The language had no way to prevent it then. It now has `atomic` and `unique`.
 
 What failed on the first attempt, and what changed:
 
