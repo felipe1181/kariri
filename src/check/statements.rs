@@ -53,6 +53,11 @@ impl Checker<'_> {
                 self.return_value(position, value.as_ref())?;
                 return Ok(Ty::Never);
             }
+            StmtKind::Jump(_) if self.in_loop => return Ok(Ty::Never),
+            StmtKind::Jump(keyword) => {
+                let message = format!("`{}` works only inside a loop", keyword.text());
+                return Err(Diagnostic::new(position, message));
+            }
             StmtKind::For {
                 names,
                 values,
@@ -61,7 +66,7 @@ impl Checker<'_> {
             StmtKind::While { condition, body } => {
                 self.scopes.open();
                 self.condition(condition)?;
-                self.block(body, Want::Nothing)?;
+                self.loop_body(body)?;
                 self.scopes.close();
             }
             StmtKind::Assert(condition) => self.condition(condition)?,
@@ -126,7 +131,9 @@ impl Checker<'_> {
             }
         };
         for (name, part) in names.iter().zip(parts) {
-            self.scopes.declare(position, name, part.clone(), mutable)?;
+            if name != "_" {
+                self.scopes.declare(position, name, part.clone(), mutable)?;
+            }
         }
         Ok(())
     }
@@ -216,8 +223,15 @@ impl Checker<'_> {
         };
         self.scopes.open();
         self.declare_all(values.position, names, &item, false)?;
-        self.block(body, Want::Nothing)?;
+        self.loop_body(body)?;
         self.scopes.close();
+        Ok(())
+    }
+
+    fn loop_body(&mut self, body: &Block) -> Result<()> {
+        let outer = std::mem::replace(&mut self.in_loop, true);
+        self.block(body, Want::Nothing)?;
+        self.in_loop = outer;
         Ok(())
     }
 

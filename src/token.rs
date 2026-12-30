@@ -52,6 +52,8 @@ spelled! {
         In => "in",
         While => "while",
         Match => "match",
+        Break => "break",
+        Continue => "continue",
         Return => "return",
         Is => "is",
         True => "true",

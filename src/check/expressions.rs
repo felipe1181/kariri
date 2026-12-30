@@ -1,6 +1,7 @@
 //! Checks expressions and works out their types.
 
 use super::mismatch::{mismatch, unwrapping};
+use super::symbols::nested_tuple;
 use super::ty::Ty;
 use super::{Checker, Want};
 use crate::ast::{Argument, Block, Expr, ExprKind, Path};
@@ -197,7 +198,6 @@ impl Checker<'_> {
         self.join(expr.position, others, ty)
     }
 
-    /// Tuples hold no other tuple, or their types could double at each step.
     fn tuple(&mut self, items: &[Expr], hint: Option<&Ty>) -> Result<Ty> {
         let hints = match hint.map(Ty::core) {
             Some(Ty::Tuple(hints)) => hints.as_slice(),
@@ -207,10 +207,7 @@ impl Checker<'_> {
         for (at, item) in items.iter().enumerate() {
             let ty = self.value(item, hints.get(at))?;
             if ty.holds_tuple() {
-                return Err(
-                    Diagnostic::new(item.position, "a tuple cannot hold another")
-                        .with_help("declare a record: `type Name = { a: Int, b: Str }`"),
-                );
+                return Err(nested_tuple(item.position));
             }
             types.push(ty);
         }

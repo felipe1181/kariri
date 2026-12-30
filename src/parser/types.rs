@@ -28,10 +28,22 @@ impl Parser {
         if self.eat(Symbol::OpenBrace) {
             return self.map_or_record();
         }
+        if self.eat(Symbol::OpenParen) {
+            return self.tuple();
+        }
         self.check_type_name()?;
         let name = self.expect_name("a type")?;
         let limits = self.limits()?;
         Ok(Type::Named { name, limits })
+    }
+
+    fn tuple(&mut self) -> Result<Type> {
+        let mut parts = self.comma_separated(Symbol::CloseParen, Self::ty)?;
+        match parts.len() {
+            0 => Err(self.unexpected("a type inside the parentheses")),
+            1 => Ok(parts.remove(0)),
+            _ => Ok(Type::Tuple(parts)),
+        }
     }
 
     fn check_type_name(&self) -> Result<()> {

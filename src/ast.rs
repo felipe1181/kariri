@@ -118,6 +118,7 @@ pub enum Type {
     List(Box<Type>),
     Map(Box<Type>, Box<Type>),
     Record(Vec<Field>),
+    Tuple(Vec<Type>),
     /// `T?`
     Optional(Box<Type>),
     /// `T!`
@@ -147,6 +148,8 @@ pub enum StmtKind {
         value: Expr,
     },
     Return(Option<Expr>),
+    /// `break` or `continue`.
+    Jump(Keyword),
     For {
         /// More than one takes a tuple apart.
         names: Vec<String>,

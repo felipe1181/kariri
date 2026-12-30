@@ -9,7 +9,7 @@ This is the grammar that `kariri check` accepts today. For a quick start, read t
 - Types start with a capital letter. Variables, functions, fields and variants start in lower case.
 - Durations are `ms`, `s`, `m`, `h` and `d`, as in `90d`. Amounts of money are written `0.02 usd`.
 - Text is written `"..."`, with the escapes `\n`, `\t`, `\"` and `\\`.
-- These words are reserved, except after a dot: `fn let var if else for in while match return is true false none assert mock get post put patch delete`.
+- These words are reserved, except after a dot: `fn let var if else for in while break continue match return is true false none assert mock get post put patch delete`.
 
 ## Declarations
 
@@ -43,6 +43,7 @@ type = base [ "?" ] [ "!" ] ;
 base = Name [ "(" integer ".." integer ")" ]
      | "[" type "]"
      | "{" type ":" type "}"
+     | "(" type { "," type } ")"
      | "{" field { "," field } "}" ;
 ```
 
@@ -56,6 +57,7 @@ statement = ( "let" | "var" ) binding
           | target ( "=" | "+=" | "-=" | "*=" | "/=" ) expr
           | "for" names "in" expr block
           | "while" expr block
+          | "break" | "continue"
           | "return" [ expr ]
           | "assert" expr
           | "mock" name "=>" expr

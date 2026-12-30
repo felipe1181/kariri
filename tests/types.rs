@@ -133,6 +133,7 @@ fn ordinary_code_is_accepted() {
         "let level: Level? = none\nprint(level == high)",
         "let s = \"a,b\".split(\",\").reverse().join(\"\").upper().trim()\nprint(s[0])",
         "return",
+        "for (_, _) in names.enumerate() {\n if ns.len > 1 { break }\n else { continue }\n}",
         "double(1)",
         "var m = {1: 2}\nm.remove(1)",
         "mail.send(to: \"a@b.co\", subject: \"x\", body: \"y\")",
@@ -142,6 +143,7 @@ fn ordinary_code_is_accepted() {
     }
     accepts("fn f(a: Int) -> Str { if a > 1 { \"many\" } else if a == 1 { \"one\" } else { \"none\" } }");
     accepts("fn f(a: Int) -> Int! { if a > 1 { return 1 }\n fail(\"small\") }");
+    accepts("fn f(a: (Int, Str)) -> [(Str, (Int))]? {\n let (n, s) = a\n [(s, n)]\n}");
     accepts("type Id2 = Id\nfn f(id: Id2) -> User! { User.find(id) }");
     accepts("test \"a\" {\n mock caller => User(name: \"ana\")\n mock rank => high\n let u = post /users(name: \"b\")?\n assert u.age is some(n)\n assert n > 1\n}");
 }
@@ -212,6 +214,11 @@ const MISTAKES: &[(&str, &str)] = &[
     ("let f = x => x", "is not a value"),
     ("ns.push(1)", "cannot change"),
     ("[1].push(1)", "put it in a `var` first"),
+    ("break", "only inside a loop"),
+    (
+        "for n in ns { let a = ns.map(x => { break }) }",
+        "only inside a loop",
+    ),
     ("return\nprint(1)", "never runs"),
     ("let a = ns.map(n => { return n })", "cannot leave"),
     ("let a = ((1, 2), 3)", "a tuple cannot hold another"),
@@ -261,6 +268,7 @@ const WRONG_DECLARATIONS: &[(&str, &str)] = &[
         "the last line must give the result",
     ),
     ("fn f() -> Int { risky(1)? }", "add `!` to the result"),
+    ("fn f(a: (Int, (Int, Str))) {}", "cannot hold another"),
     ("fn f(a: Usr) {}", "did you mean `User`?"),
     ("fn f(a: Int, a: Int) {}", "already exists"),
     ("fn f(a: Int = \"x\") {}", "expected Int"),

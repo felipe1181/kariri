@@ -221,6 +221,13 @@ impl<'a> Symbols<'a> {
             }
             Type::Optional(ty) => inner(ty).map(Ty::optional),
             Type::Fallible(ty) => inner(ty).map(Ty::fallible),
+            Type::Tuple(parts) => {
+                let parts = parts.iter().map(inner).collect::<Result<Vec<_>>>()?;
+                if parts.iter().any(Ty::holds_tuple) {
+                    return Err(nested_tuple(position));
+                }
+                Ok(Ty::Tuple(parts))
+            }
             Type::Record(_) => Err(Diagnostic::new(position, "this record needs a name")
                 .with_help("declare it with `type Name = { ... }` and use the name here")),
             Type::Named { name, limits } => {
@@ -269,6 +276,7 @@ impl<'a> Symbols<'a> {
                 Ty::Secret => return true,
                 Ty::List(inner) | Ty::Optional(inner) | Ty::Fallible(inner) => pending.push(*inner),
                 Ty::Map(_, value) => pending.push(*value),
+                Ty::Tuple(parts) => pending.extend(parts),
                 Ty::Named(name) if seen.insert(name.clone()) => {
                     let variants = self.variants(&name).iter().flat_map(|v| &v.fields);
                     let fields = self.fields(&name).iter().chain(variants);
@@ -376,6 +384,12 @@ fn by_order(params: Vec<Param>, result: Ty) -> Signature {
         result,
         by_name: false,
     }
+}
+
+/// Tuples hold no other tuple, or their types could double at each step.
+pub fn nested_tuple(position: Position) -> Diagnostic {
+    Diagnostic::new(position, "a tuple cannot hold another")
+        .with_help("declare a record: `type Name = { a: Int, b: Str }`")
 }
 
 fn already_declared(position: Position, name: &str) -> Diagnostic {

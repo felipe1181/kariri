@@ -269,6 +269,7 @@ impl Parser {
         self.advance();
         let condition = Box::new(self.expression()?);
         let then = self.block()?;
+        self.join_else_line();
         let otherwise = if self.eat_keyword(Keyword::Else) {
             Some(Box::new(self.else_branch()?))
         } else {
@@ -279,6 +280,15 @@ impl Parser {
             then,
             otherwise,
         })
+    }
+
+    /// `else` can start the line below the `}`.
+    fn join_else_line(&mut self) {
+        let continues = *self.peek() == TokenKind::Newline
+            && *self.peek_at(1) == TokenKind::Keyword(Keyword::Else);
+        if continues {
+            self.advance();
+        }
     }
 
     fn else_branch(&mut self) -> Result<Expr> {

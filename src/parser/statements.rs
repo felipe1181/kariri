@@ -26,6 +26,8 @@ impl Parser {
         let rule = match keyword {
             Keyword::Let => |p: &mut Self| p.binding(false).map(StmtKind::Bind),
             Keyword::Var => |p: &mut Self| p.binding(true).map(StmtKind::Bind),
+            Keyword::Break => |_: &mut Self| Ok(StmtKind::Jump(Keyword::Break)),
+            Keyword::Continue => |_: &mut Self| Ok(StmtKind::Jump(Keyword::Continue)),
             Keyword::Return => Self::return_statement,
             Keyword::For => Self::for_loop,
             Keyword::While => Self::while_loop,
