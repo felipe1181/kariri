@@ -16,7 +16,7 @@ No model has seen Kariri. In languages with little training material, unaided su
 
 **Accepted on 2026-12-29.**
 
-Rust gives us speed, memory safety and mature libraries for Cranelift, LLVM, networking and Postgres. A compiler written in Kariri tests the language in a large program, and lets people who know Kariri contribute to it.
+Rust gives us speed, memory safety and mature libraries for networking and Postgres. A compiler written in Kariri tests the language in a large program, and lets people who know Kariri contribute to it.
 
 **So** the Rust version delivers the whole language first. The move starts only when it is complete and stable, and goes one part at a time. The Rust version is kept to rebuild everything from scratch.
 
@@ -34,7 +34,7 @@ Garbage collection pauses appear as latency spikes under load, and the collector
 
 ## 4. LLVM for production, Cranelift for development
 
-**Accepted on 2026-12-29.**
+**Accepted on 2026-12-29. Replaced on 2026-12-30 by [decision 11](#11-only-llvm-through-its-text-format-and-clang).**
 
 LLVM produces the fastest code and compiles slowly. Cranelift does the opposite.
 
@@ -78,21 +78,23 @@ Coding agents already use the terminal, and the description of each MCP tool als
 
 **Accepted on 2026-12-30.**
 
-Cranelift and LLVM must agree on what a program does. A form in which each local is assigned only once is common in compilers, but both back ends already build it by themselves, and finding the last use of a value is simpler on ordinary variables.
+The steps after the checker must agree on what a program does. A form in which each local is assigned only once is common in compilers, but LLVM already builds it by itself, and finding the last use of a value is simpler on ordinary variables.
 
-**So** the checked program becomes blocks of simple instructions over locals that can change, described in [spec 0012](../specs/0012-intermediate-representation.md). Every decision about meaning is made before the back ends.
+**So** the checked program becomes blocks of simple instructions over locals that can change, described in [spec 0012](../specs/0012-intermediate-representation.md). Every decision about meaning is made before the code generator, so WebAssembly or another back end can come later without repeating them.
 
 **The cost** is one more step between the source and the binary.
 
-## 11. LLVM through its text format and `clang`
+## 11. Only LLVM, through its text format and `clang`
 
-**Accepted on 2026-12-30.**
+**Accepted on 2026-12-30.** It replaces [decision 4](#4-llvm-for-production-cranelift-for-development).
+
+Cranelift would let `kariri run` work with nothing installed. Version 0.139.1 does not pass our [dependency gate](development/quality-gates.md): it brings two versions of `hashbrown`, `mach2` and `windows-sys`, and the Zlib license of `foldhash`. It also needs a second back end, and `unsafe` to run code in memory.
 
 Linking LLVM into the compiler means installing the exact LLVM version on every development machine and in CI, on three systems. Its text format needs no library, and `clang` also links the final binary.
 
-**So** `kariri build` writes LLVM text and calls `clang`. In a [test outside the repository](#12-compare-speed-with-rust-that-has-the-same-checks), code written this way ran as fast as Rust with the same checks.
+**So** both `kariri run` and `kariri build` write LLVM text and call `clang`. The dependency gate keeps its limits, and the compiler keeps having no dependencies. In a [test outside the repository](#12-compare-speed-with-rust-that-has-the-same-checks), code written this way ran as fast as Rust with the same checks.
 
-**The cost** is that whoever builds must have `clang`, and that the text can change between LLVM versions. `kariri run` does not need it.
+**The cost** is that whoever runs or builds a program must have `clang`, that `kariri run` takes longer to start, and that the text can change between LLVM versions.
 
 ## 12. Compare speed with Rust that has the same checks
 

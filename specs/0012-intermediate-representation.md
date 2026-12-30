@@ -5,7 +5,7 @@
 
 ## Problem
 
-Two back ends must give the same result for the same program. If each one read the syntax tree, each would decide on its own what an operator does, in which order arguments run and when a value is copied, and the two would drift apart.
+If the code generator read the syntax tree, it would decide by itself what an operator does, in which order arguments run and when a value is copied. The steps that remove copies, a second back end and the tools that measure cost would each decide it again, and drift apart.
 
 ## Behavior
 

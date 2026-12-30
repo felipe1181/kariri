@@ -39,7 +39,7 @@ The first line turns on the hooks: format, lints, documentation and tests run be
 | --- | --- | --- |
 | Hostile input | Fuzzing crashes or hangs the compiler | 1.10 |
 | Arithmetic | An operation can overflow without being handled | 1.11 |
-| Two back ends | Cranelift and LLVM give different results | 2.8 |
+| Same output | `kariri run` and `kariri build` give different results | 2.8 |
 | Performance | A benchmark gets more than 5% slower | 2.9 |
 | `unsafe` in the runtime | It appears outside the runtime, or without a written reason | 2.3 |
 | Release | The signature or the origin does not match | 5.6 |

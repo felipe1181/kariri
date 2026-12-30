@@ -30,7 +30,7 @@ These two tracks rarely touch the same files:
 | Language | Intermediate representation, code generation | `src/check/` and new compiler modules |
 | Tools and quality | Formatter, JSON output, guide, fuzzing, benchmarks, CI | `src/main.rs`, `src/format/`, `fuzz/`, `.github/` |
 
-**A good start today:** one person takes 2.17 and then 2.3, which open the way to the first binary. The other takes 1.10, which is small and shows how the front end works, and then 1.7 and 1.9.
+**A good start today:** one person takes 2.3, which opens the way to the first binary. The other takes 1.10, which is small and shows how the front end works, and then 1.7 and 1.9.
 
 ## Stage 1. Tested syntax
 
@@ -82,12 +82,12 @@ Activities in green are done.
 | --- | --- | --- | --- | --- | --- | --- |
 | 2.1 | Design of the intermediate representation | M | 1.4 | Done | felipe1181 | [0012](../specs/0012-intermediate-representation.md) |
 | 2.2 | Lower functions, numbers, `if` and loops | M | 2.16 | Done | felipe1181 | [0012](../specs/0012-intermediate-representation.md) |
-| 2.3 | Cranelift back end and `kariri run`, with `print` | L | 2.17, 2.21 | Free | | [0005](../specs/0005-native-binary.md) |
+| 2.3 | LLVM text, the runtime and `kariri run`, with `print` | L | 2.17, 2.21 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.4 | Text, records and lists, with verified access | L | 2.3 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.5 | Variants, `match`, `T?`, `T!` and `?` | M | 2.4 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.6 | Ownership: stack, reference counting and removal of copies | L | 2.4 | Free | | [0005](../specs/0005-native-binary.md) |
-| 2.7 | LLVM back end and `kariri build` | L | 2.3 | Free | | [0005](../specs/0005-native-binary.md) |
-| 2.8 | Gate that compares Cranelift and LLVM | S | 2.7 | Free | | [0005](../specs/0005-native-binary.md) |
+| 2.7 | `kariri build` | S | 2.3 | Free | | [0005](../specs/0005-native-binary.md) |
+| 2.8 | Gate that compares the output of `run` and `build` | S | 2.7 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.9 | Five benchmarks against Rust, and the 5% gate | M | 2.6, 2.7, 2.19 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.10 | CI on Linux arm64 | S | 2.3 | Free | | none |
 | 2.11 | Run `test` blocks | M | 2.5 | Free | | [0005](../specs/0005-native-binary.md) |
@@ -96,7 +96,7 @@ Activities in green are done.
 | 2.14 | `kariri guide <topic>`, with the list of methods taken from the checker | M | 1.8 | Free | | [0003](../specs/0003-agent-tools.md) |
 | 2.15 | `kariri init`, with short instructions for agents | S | 1.8 | Free | | [0003](../specs/0003-agent-tools.md) |
 | 2.16 | The checker hands over the type of each expression and the meaning of each name | M | 2.1 | Done | felipe1181 | [0012](../specs/0012-intermediate-representation.md) |
-| 2.17 | Decide how Cranelift passes the dependency gate | S | 2.1 | Free | | [0005](../specs/0005-native-binary.md) |
+| 2.17 | Decide how Cranelift passes the dependency gate: it is not used | S | 2.1 | Done | felipe1181 | [0005](../specs/0005-native-binary.md) |
 | 2.18 | Maps | M | 2.5 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.19 | Members of lists, maps and text, such as `map`, `sort` and `split` | L | 2.18 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.20 | `Money`, `Duration` and `Time` | M | 2.3 | Free | | [0005](../specs/0005-native-binary.md) |
@@ -106,10 +106,10 @@ The way to the first program that runs:
 
 ```mermaid
 flowchart LR
-  b1["2.1 Design"] --> b16["2.16 Types from<br/>the checker"] --> b2["2.2 Lowering"] --> b21["2.21 Verifier"] --> b3["2.3 Cranelift and<br/>kariri run"]
+  b1["2.1 Design"] --> b16["2.16 Types from<br/>the checker"] --> b2["2.2 Lowering"] --> b21["2.21 Verifier"] --> b3["2.3 LLVM text and<br/>kariri run"]
   b1 --> b17["2.17 Dependency<br/>gate"] --> b3
   b3 --> b4["2.4 Text, records<br/>and lists"]
-  b3 --> b7["2.7 LLVM and<br/>kariri build"]
+  b3 --> b7["2.7 kariri build"]
   b4 --> b6["2.6 Ownership"]
   b4 --> b5["2.5 Variants"] --> b18["2.18 Maps"] --> b19["2.19 Members"]
   b6 --> b9["2.9 Benchmarks"]
@@ -117,7 +117,7 @@ flowchart LR
   b19 --> b9
 
   classDef done fill:#d9f2e3,stroke:#2f855a,color:#1a202c
-  class b1,b2,b16,b21 done
+  class b1,b2,b16,b17,b21 done
 ```
 
 ## Stage 3. Service

@@ -10,16 +10,14 @@ flowchart TB
   lexer -->|tokens| parser["Parser"]
   parser -->|syntax tree| types["Type checker"]
   types -->|typed tree| ir["Intermediate representation"]
-  ir -->|kariri run| cranelift["Cranelift: compiles fast"]
-  ir -->|kariri build| llvm["LLVM: fastest code"]
+  ir -->|run, build| llvm["LLVM text and clang"]
   ir -.->|later| wasm["WebAssembly"]
-  cranelift --> binary["Native binary"]
-  llvm --> binary
+  llvm --> binary["Native binary"]
   types --> check["kariri check"]
   types --> tools["context, fix, cost"]
 
   classDef planned stroke-dasharray: 5 4
-  class cranelift,llvm,wasm,binary,tools planned
+  class llvm,wasm,binary,tools planned
 ```
 
 | Step | What it does | Status |
@@ -27,10 +25,10 @@ flowchart TB
 | Lexer | Splits the text into tokens and tracks brackets, so that a line break inside `( )` is ignored | Works |
 | Parser | Builds the syntax tree and stops at the first error | Works |
 | Type checker | Resolves names, infers types and requires absences and failures to be handled. Each declaration reports its first error | Works |
-| Intermediate representation | Writes every decision about meaning once, so that both back ends agree. Later steps on it remove copies, choose stack or arena, and turn waiting tasks into state machines. See its [spec](../../specs/0012-intermediate-representation.md) | Works for functions, `Int`, `Float`, `Bool`, `if` and loops. No command uses it yet |
-| Cranelift and LLVM | Write machine code for arm64 and x86-64 | Planned |
+| Intermediate representation | Writes every decision about meaning once, so that every step after it agrees. Later steps on it remove copies, choose stack or arena, and turn waiting tasks into state machines. See its [spec](../../specs/0012-intermediate-representation.md) | Works for functions, `Int`, `Float`, `Bool`, `if` and loops. No command uses it yet |
+| LLVM | The compiler writes LLVM text, and `clang` turns it into machine code for arm64 and x86-64 | Planned |
 
-Two back ends serve two needs. Cranelift compiles quickly while you develop, and LLVM produces the code that goes to production. A gate will run both and compare the results.
+`kariri run` and `kariri build` use the same path, with fewer or more optimizations. The reasons for using only LLVM are in [decision 11](../decisions.md#11-only-llvm-through-its-text-format-and-clang).
 
 ## Modules today
 

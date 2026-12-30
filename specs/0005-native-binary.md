@@ -11,10 +11,10 @@ Kariri must run as fast as C and Rust, with nothing to install on the server.
 
 ### Commands
 
-1. `kariri run file.kri` compiles with Cranelift, in memory, and runs the program. It needs nothing besides the `kariri` command.
-2. `kariri build file.kri` creates one executable with LLVM. It writes the program as LLVM text and calls `clang`, which must be installed on the machine that builds and not on the one that runs.
+1. `kariri run file.kri` compiles the program to a temporary folder, runs it, removes the folder and ends with the code of the program.
+2. `kariri build file.kri` creates one executable, with all the optimizations of LLVM.
 3. Both check the file first, and show the same errors as `kariri check`.
-4. Both give the same output for the same program. They start from the same [intermediate representation](0012-intermediate-representation.md) and call the same runtime.
+4. Both write the program as LLVM text and call `clang`, which must be installed on the machine that compiles and not on the one that only runs the executable. They start from the same [intermediate representation](0012-intermediate-representation.md) and use the same runtime, so they give the same output.
 
 ### Program
 
@@ -54,7 +54,7 @@ Before running:
 
 - **No `main`:** `this file has no main function`, with the help "add `fn main() { ... }`".
 - **`main` with parameters or another result:** `main takes nothing and returns nothing or Unit!`.
-- **`kariri build` without `clang`:** `kariri build needs clang, and it was not found`, with how to install it on that system.
+- **No `clang`:** `kariri run needs clang, and it was not found`, or the same for `build`, with how to install it on that system.
 - **A mistake of the compiler itself** says so and asks for a report.
 
 ## Safety and limits
@@ -62,7 +62,8 @@ Before running:
 - Memory is freed without a garbage collector, and safe code cannot access freed memory. Until activity 2.6 is done, memory is freed only when the program ends.
 - The compiler never runs code from the program or its packages while compiling.
 - `clang` is called directly, without a shell, so a file name cannot become a command.
-- Running out of stack ends the program at a guard page. Functions with large locals touch each page in order, so they cannot jump over it.
+- Each function that calls another first confirms that there is stack left. Functions with large locals touch each page in order, so they cannot jump over the guard page after it.
+- The temporary folder of `kariri run` is new, and only the user can open it.
 
 ## Done when
 
@@ -76,12 +77,12 @@ Before running:
   | Counting words | Text and maps |
   | Sorting and grouping orders | Lists and functions given to methods |
 
-- [ ] A gate runs every test program on both back ends and compares the output.
+- [ ] A gate runs every test program with `run` and with `build`, and compares the output.
 - [ ] A memory checker finds no leak or invalid access in the test programs.
 - [ ] Two builds of the same source give identical files.
 - [ ] CI covers Linux on arm64 and x86-64.
 
 ## Open questions
 
-- How does Cranelift pass the dependency gate? Version 0.139.1 brings two versions of `hashbrown`, `mach2` and `windows-sys`, and the Zlib license of `foldhash`. `deny.toml` refuses all of them. To be decided in activity 2.17, before 2.3.
+- Which versions of `clang` do we accept? Today, the ones that CI has. To be decided with activity 2.10.
 - Does the released `kariri` command come with its own `clang`? It would remove the only thing to install, and make the download much larger. To be decided with activity 5.6.
