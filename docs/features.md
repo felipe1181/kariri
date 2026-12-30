@@ -40,7 +40,7 @@ From this, the compiler will produce the database migration, input validation, S
 | Syntax check | `kariri check` | The error, its line and how to fix it | Works | [0001](../specs/0001-syntax.md) |
 | Types | `Str(1..4000)`, `T?`, `T!` | No null and no ignored failure. Limits verified on input when programs run | Works in `check` | [0002](../specs/0002-type-checker.md) |
 | Tools for agents | `kariri guide`, `init`, `context`, `fix`, `cost`, `mcp` | The language in 2,000 tokens, and only the context an agent needs | `guide` works | [0003](../specs/0003-agent-tools.md) |
-| Native binary | `kariri build`, `kariri run` | One file, with no runtime to install | `run` works with numbers | [0005](../specs/0005-native-binary.md) |
+| Native binary | `kariri build`, `kariri run` | One file, with no runtime to install | Both work with numbers | [0005](../specs/0005-native-binary.md) |
 | Services and data | `api`, `table` | Validated routes and safe SQL | Planned | [0006](../specs/0006-services-and-data.md) |
 | AI calls | `ai` | A typed answer, a budget and a list of allowed tools | Planned | [0007](../specs/0007-ai-calls.md) |
 | Concurrency | `par`, `actor`, `queue`, `cron` | Work that ends with its block, and failures that stay contained | Planned | [0008](../specs/0008-concurrency.md) |

@@ -6,7 +6,9 @@ This page is for people who change what comes after the intermediate representat
 flowchart LR
   ir["IR"] --> text["src/llvm/<br/>LLVM text"] --> clang["clang"]
   runtime["runtime/<br/>static library"] --> clang
-  clang --> program["Executable in a<br/>temporary folder"] --> output["Output and code<br/>of the program"]
+  clang --> program["Executable in a<br/>temporary folder"]
+  program -->|run| output["Output and code<br/>of the program"]
+  program -->|build| kept["Executable in the<br/>current folder"]
 ```
 
 | File | Subject |

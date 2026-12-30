@@ -86,7 +86,7 @@ Activities in green are done.
 | 2.4 | Text, records and lists, with verified access | L | 2.3 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.5 | Variants, `match`, `T?`, `T!` and `?` | M | 2.4 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.6 | Ownership: stack, reference counting and removal of copies | L | 2.4 | Free | | [0005](../specs/0005-native-binary.md) |
-| 2.7 | `kariri build` | S | 2.3 | Free | | [0005](../specs/0005-native-binary.md) |
+| 2.7 | `kariri build` | S | 2.3 | Done | felipe1181 | [0005](../specs/0005-native-binary.md) |
 | 2.8 | Gate that compares the output of `run` and `build` | S | 2.7 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.9 | Five benchmarks against Rust, and the 5% gate | M | 2.6, 2.7, 2.19 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.10 | CI on Linux arm64 | S | 2.3 | Free | | none |

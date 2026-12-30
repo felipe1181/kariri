@@ -1,6 +1,6 @@
 use kariri::ast::Item;
 use kariri::check::{check as check_types, Facts};
-use kariri::clang;
+use kariri::clang::{self, Goal};
 use kariri::diagnostic::Diagnostic;
 use kariri::llvm::{self, System};
 use kariri::lower::{check_main, lower};
@@ -20,8 +20,8 @@ Usage:
   kariri --version         Show the version
   kariri --help            Show this help
 
-Pre-alpha: run needs clang, and works for functions with numbers, if and loops.
-build is not implemented yet.";
+Pre-alpha: run and build need clang, and work for functions with numbers, if
+and loops.";
 
 const GUIDE: &str = include_str!("../docs/guide.md");
 
@@ -48,10 +48,7 @@ fn execute(args: &[String]) -> Result<Outcome, String> {
             checked(file)?;
             format!("{file}: no errors")
         }
-        ["build", file] => {
-            validate_file(Path::new(file))?;
-            return Err("`kariri build` is not implemented yet".to_string());
-        }
+        ["build", file] => build(file)?,
         [command @ ("check" | "run" | "build"), ..] => {
             return Err(format!("usage: kariri {command} <file.kri>"));
         }
@@ -89,6 +86,45 @@ fn render(errors: &[Diagnostic], file: &str, source: &str) -> String {
 
 /// Compiles the program to a temporary folder and runs it from there.
 fn run(file: &str) -> Result<u8, String> {
+    let text = translate(file)?;
+    in_new_folder(&std::env::temp_dir(), |folder| {
+        start(&compile(&text, folder, Goal::Run)?)
+    })
+}
+
+/// Creates an executable in the current folder, with the name of the file.
+fn build(file: &str) -> Result<String, String> {
+    let output = executable(Path::new(file))?;
+    let text = translate(file)?;
+    // A folder beside the executable, so that moving it there is one step. An
+    // executable that is running, or an error, never leaves half of a file.
+    in_new_folder(Path::new("."), |folder| {
+        let program = compile(&text, folder, Goal::Build)?;
+        std::fs::rename(program, &output)
+            .map_err(|error| format!("cannot create `{output}`: {error}"))
+    })?;
+    Ok(format!("{file}: created `{output}`"))
+}
+
+/// The name of the executable of a file.
+fn executable(file: &Path) -> Result<String, String> {
+    validate_file(file)?;
+    let name = file.file_stem().unwrap_or_default();
+    let name = name
+        .to_str()
+        .ok_or_else(|| format!("the name of `{}` is not valid text", file.display()))?;
+    let output = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    if Path::new(&output).extension() == file.extension() {
+        return Err(format!(
+            "the executable would replace the source `{output}`\n  help: rename `{}`",
+            file.display()
+        ));
+    }
+    Ok(output)
+}
+
+/// Turns a file into LLVM text.
+fn translate(file: &str) -> Result<String, String> {
     let Checked {
         source,
         items,
@@ -103,10 +139,17 @@ fn run(file: &str) -> Result<u8, String> {
     } else {
         System::Other
     };
-    let folder = temporary_folder()?;
-    let result =
-        compile(&llvm::write(&program, file, system), &folder).and_then(|program| start(&program));
-    // The program has ended, so a folder left behind changes nothing for it.
+    Ok(llvm::write(&program, file, system))
+}
+
+/// Does some work in a folder that exists only until it ends.
+fn in_new_folder<T>(
+    parent: &Path,
+    work: impl FnOnce(&Path) -> Result<T, String>,
+) -> Result<T, String> {
+    let folder = temporary_folder(parent)?;
+    let result = work(&folder);
+    // The work has ended, so a folder left behind changes nothing for it.
     if let Err(error) = std::fs::remove_dir_all(&folder) {
         eprintln!("warning: cannot remove `{}`: {error}", folder.display());
     }
@@ -115,14 +158,14 @@ fn run(file: &str) -> Result<u8, String> {
 
 /// Creates a folder that did not exist and that only this user can open, so
 /// that nobody else can change the program before it runs.
-fn temporary_folder() -> Result<PathBuf, String> {
+fn temporary_folder(parent: &Path) -> Result<PathBuf, String> {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     let name = format!(
         "kariri-{}-{}",
         std::process::id(),
         now.unwrap_or_default().as_nanos()
     );
-    let folder = std::env::temp_dir().join(name);
+    let folder = parent.join(name);
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
@@ -133,7 +176,7 @@ fn temporary_folder() -> Result<PathBuf, String> {
 }
 
 /// Writes the program and the runtime in the folder, and gives the executable.
-fn compile(text: &str, folder: &Path) -> Result<PathBuf, String> {
+fn compile(text: &str, folder: &Path, goal: Goal) -> Result<PathBuf, String> {
     let write = |name: &str, content: &[u8]| {
         let path = folder.join(name);
         std::fs::write(&path, content)
@@ -151,13 +194,14 @@ fn compile(text: &str, folder: &Path) -> Result<PathBuf, String> {
     let compiled = Command::new("clang")
         .current_dir(folder)
         .args(clang::arguments(
+            goal,
             "program.ll",
             runtime,
             &output,
             env!("KARIRI_LIBRARIES"),
         ))
         .output()
-        .map_err(|error| cannot_start_clang(&error))?;
+        .map_err(|error| cannot_start_clang(goal, &error))?;
     if compiled.status.success() {
         return Ok(folder.join(output));
     }
@@ -165,10 +209,11 @@ fn compile(text: &str, folder: &Path) -> Result<PathBuf, String> {
     Err(format!("clang could not create the program:\n{messages}"))
 }
 
-fn cannot_start_clang(error: &std::io::Error) -> String {
+fn cannot_start_clang(goal: Goal, error: &std::io::Error) -> String {
     if error.kind() == std::io::ErrorKind::NotFound {
         let help = clang::how_to_install(std::env::consts::OS);
-        return format!("kariri run needs clang, and it was not found\n  help: {help}");
+        let command = goal.command();
+        return format!("kariri {command} needs clang, and it was not found\n  help: {help}");
     }
     format!("cannot start clang: {error}")
 }

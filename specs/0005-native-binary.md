@@ -12,7 +12,7 @@ Kariri must run as fast as C and Rust, with nothing to install on the server.
 ### Commands
 
 1. `kariri run file.kri` compiles the program to a temporary folder, runs it, removes the folder and ends with the code of the program.
-2. `kariri build file.kri` creates one executable, with all the optimizations of LLVM.
+2. `kariri build file.kri` creates one executable in the current folder, with the name of the file and all the optimizations of LLVM. It replaces an executable that was there, only when the new one is ready. It refuses a name that would replace a `.kri` file.
 3. Both check the file first, and show the same errors as `kariri check`.
 4. Both write the program as LLVM text and call `clang`, which must be installed on the machine that compiles and not on the one that only runs the executable. They start from the same [intermediate representation](0012-intermediate-representation.md) and use the same runtime, so they give the same output.
 
