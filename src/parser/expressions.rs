@@ -2,7 +2,7 @@
 
 use super::Parser;
 use crate::ast::{Argument, Expr, ExprKind, Pattern};
-use crate::diagnostic::{Diagnostic, Result};
+use crate::diagnostic::Result;
 use crate::token::{Keyword, Symbol, TokenKind};
 
 /// Binding strength of each binary operator. Higher binds tighter.
@@ -25,9 +25,6 @@ const fn strength(symbol: Symbol) -> Option<u8> {
 
 const COMPARISON: u8 = 3;
 
-/// Most operators or calls in a row. Like `MAX_DEPTH`, it bounds the tree.
-const MAX_CHAIN: usize = 256;
-
 impl Parser {
     pub(super) fn expression(&mut self) -> Result<Expr> {
         self.nested(|p| p.binary(0))
@@ -36,9 +33,10 @@ impl Parser {
     /// Reads operators that bind tighter than `outer`.
     fn binary(&mut self, outer: u8) -> Result<Expr> {
         let mut left = self.unary()?;
-        for _ in 0..MAX_CHAIN {
+        loop {
             let position = left.position;
             if outer < COMPARISON && self.eat_keyword(Keyword::Is) {
+                self.link()?;
                 let kind = ExprKind::Is {
                     value: Box::new(left),
                     pattern: self.pattern()?,
@@ -52,6 +50,7 @@ impl Parser {
             let Some(strength) = strength(operator).filter(|s| *s > outer) else {
                 return Ok(left);
             };
+            self.link()?;
             self.advance();
             self.skip_newlines();
             let kind = ExprKind::Binary {
@@ -61,7 +60,6 @@ impl Parser {
             };
             left = Expr { position, kind };
         }
-        Err(self.chain_too_long())
     }
 
     fn unary(&mut self) -> Result<Expr> {
@@ -81,7 +79,7 @@ impl Parser {
 
     fn postfix(&mut self) -> Result<Expr> {
         let mut expr = self.primary()?;
-        for _ in 0..MAX_CHAIN {
+        loop {
             self.join_method_line();
             let TokenKind::Symbol(symbol) = *self.peek() else {
                 return Ok(expr);
@@ -108,14 +106,9 @@ impl Parser {
                 }
                 _ => return Ok(*value),
             };
+            self.link()?;
             expr = Expr { position, kind };
         }
-        Err(self.chain_too_long())
-    }
-
-    fn chain_too_long(&self) -> Diagnostic {
-        Diagnostic::new(self.position(), "expression is too long")
-            .with_help("split it into variables")
     }
 
     /// A line that starts with a dot continues the one above it.

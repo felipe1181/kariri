@@ -148,7 +148,8 @@ pub enum StmtKind {
     },
     Return(Option<Expr>),
     For {
-        name: String,
+        /// More than one takes a tuple apart.
+        names: Vec<String>,
         values: Expr,
         body: Block,
     },
@@ -168,7 +169,8 @@ pub enum StmtKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Binding {
     pub mutable: bool,
-    pub name: String,
+    /// More than one takes a tuple apart.
+    pub names: Vec<String>,
     pub ty: Option<Type>,
     pub value: Expr,
 }

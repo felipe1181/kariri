@@ -2,7 +2,7 @@
 
 A compiled, high-performance, open source programming language made in Cariri, Ceará, Brazil.
 
-> **Status: pre-alpha.** The project is just getting started. `kariri check` finds syntax errors today; types are not verified and programs cannot run yet.
+> **Status: pre-alpha.** The project is just getting started. `kariri check` finds errors in syntax, names and types today; programs cannot run yet.
 
 ## Goals
 
@@ -21,18 +21,19 @@ cd kariri
 cargo run -- check examples/tickets.kri
 ```
 
-Kariri source files use the `.kri` extension. The grammar is in [docs/syntax.md](docs/syntax.md).
+Kariri source files use the `.kri` extension. Learn the language in one page with `kariri guide` or [docs/guide.md](docs/guide.md). The grammar is in [docs/syntax.md](docs/syntax.md).
 
 ## Roadmap
 
 - [x] Foundation of the `kariri` command
 - [x] First version of the syntax
 - [x] Lexer and parser
-- [ ] Type checking
+- [x] Type checking
 - [ ] Variables, functions, `if`, loops and `print`
 - [ ] Native binary generation
 - [ ] Concurrency
 - [ ] WebAssembly
+- [ ] Second version of the compiler, written in Kariri itself
 
 ## Get involved
 

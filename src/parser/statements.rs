@@ -40,7 +40,7 @@ impl Parser {
 
     /// Reads what follows `let` or `var`.
     pub(super) fn binding(&mut self, mutable: bool) -> Result<Binding> {
-        let name = self.expect_name("a variable name")?;
+        let names = self.names()?;
         let ty = if self.eat(Symbol::Colon) {
             Some(self.ty()?)
         } else {
@@ -50,7 +50,7 @@ impl Parser {
         self.skip_newlines();
         Ok(Binding {
             mutable,
-            name,
+            names,
             ty,
             value: self.expression()?,
         })
@@ -65,12 +65,12 @@ impl Parser {
     }
 
     fn for_loop(&mut self) -> Result<StmtKind> {
-        let name = self.expect_name("a variable name")?;
+        let names = self.names()?;
         if !self.eat_keyword(Keyword::In) {
             return Err(self.unexpected("`in`"));
         }
         Ok(StmtKind::For {
-            name,
+            names,
             values: self.expression()?,
             body: self.block()?,
         })
