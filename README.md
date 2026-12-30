@@ -1,3 +1,5 @@
+![Kariri Programming Language](docs/assets/kariri.svg)
+
 # Kariri
 
 A compiled, high-performance, open source programming language made in Cariri, Ceará, Brazil.
