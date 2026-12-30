@@ -54,7 +54,7 @@ These two tracks rarely touch the same files:
 | 1.12 | `atomic` and `unique`, to protect rules under simultaneous requests | M | 1.6 | Done | felipe1181 | [0006](../specs/0006-services-and-data.md) |
 | 1.13 | Repeat the trial with smaller models | S | 1.6 | Free | | [0004](../specs/0004-ai-trial.md) |
 | 1.14 | Gates for risk, duplication and mutation, with test first and a report for each change | M | 1.2 | Done | felipe1181 | none |
-| 1.15 | Test the 66 planted errors that nobody notices yet in the front end, and run mutation on the whole compiler every week | M | 1.14 | Free | | none |
+| 1.15 | Test the 75 planted errors that nobody notices yet in the front end, and run mutation on the whole compiler every week | M | 1.14 | Free | | none |
 
 ```mermaid
 flowchart LR

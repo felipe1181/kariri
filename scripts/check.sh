@@ -46,7 +46,7 @@ mutation() {
     return
   fi
   # Exit codes 2 and 3 mean that errors went unnoticed or a test never ended.
-  step cargo mutants --workspace --in-diff target/mutation/change.diff --output target/mutation ||
+  step cargo mutants --cap-lints=true --workspace --in-diff target/mutation/change.diff --output target/mutation ||
     [[ $? == 2 || $? == 3 ]]
   if [[ ! -d "$results" ]]; then
     echo "the change has nothing to mutate"

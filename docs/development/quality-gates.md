@@ -55,6 +55,8 @@ A function of complexity 8 with every line tested has 8. The same function with 
 
 An error that goes unnoticed is one of three things: an example is missing, a test compares too little, or the change alters nothing. The first two need a test. The third needs a sentence in the pull request.
 
+Warnings are off while the errors run. Otherwise an error that leaves a variable unused would be refused by the compiler and never reach the tests.
+
 ### Where the compiler stands
 
 Measured on 2026-12-30, on all of `src/`. The mutation gate only sees the code that each pull request changes, so this number is a reference and blocks nothing.
@@ -64,7 +66,7 @@ Measured on 2026-12-30, on all of `src/`. The mutation gate only sees the code t
 | Lines and regions tested | 97.00% and 94.95% |
 | Functions above the limits | 0 of 272 |
 | Repeated lines, with `tools/` and `tests/` | 0.33% |
-| Planted errors that the tests notice | 376 of 442, or 85%. Activity 1.15 of the [plan](../plan.md) covers the rest |
+| Planted errors that the tests notice | 621 of 696, or 89%. Activity 1.15 of the [plan](../plan.md) covers the rest |
 
 ## Gates to come
 
