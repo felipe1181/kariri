@@ -37,7 +37,8 @@ Kariri source files use the `.kri` extension. Learn the language in one page wit
 
 ## Get involved
 
-- Want to contribute? Read [CONTRIBUTING.md](CONTRIBUTING.md).
+- Want to know more? Start with the [documentation](docs/README.md).
+- Want to build something? Choose an activity in the [development plan](docs/plan.md) and read [CONTRIBUTING.md](CONTRIBUTING.md).
 - Need help? See [SUPPORT.md](SUPPORT.md).
 - Found a security issue? Follow [SECURITY.md](SECURITY.md).
 

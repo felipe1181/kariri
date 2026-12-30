@@ -4,33 +4,27 @@ All help is welcome: code, documentation, tests, ideas and bug reports. Please w
 
 ## Before you start
 
-- For small fixes, open a pull request directly.
-- For changes to the syntax or behavior of the language, open a proposal issue first.
+- To build something, choose a free activity in the [development plan](docs/plan.md). It explains how to take one.
+- For a small fix, open a pull request directly.
+- For a change to the syntax or behavior of the language, open a proposal issue first. An accepted proposal becomes a [spec](specs/README.md).
 
 ## Steps
 
-1. Fork the repository and create a branch.
-2. Make your change, and include tests when it affects behavior.
-3. Run the checks:
+1. Fork the repository, or create a branch if you have access. Name it after the work, such as `check-json`.
+2. Turn on the hooks and install the tools, as described in [Set up once](docs/development/quality-gates.md#set-up-once).
+3. Make your change, and include tests when it affects behavior.
+4. Run the gates:
 
    ```sh
-   cargo fmt --check
-   cargo clippy --all-targets -- -D warnings
-   cargo test
+   scripts/check.sh all
    ```
 
-4. Open a pull request explaining what changed and why.
+5. Open a pull request explaining what changed and why.
 
 ## Code quality
 
-Code is read more than it is written. Keep it direct:
+The rules for code and security are in [AGENTS.md](AGENTS.md#code). They apply equally to people and to AI agents. The checks that block a pull request are in [Quality gates](docs/development/quality-gates.md).
 
-- Each module has one responsibility and each function does one thing.
-- Take the shortest clear path. Add an abstraction only when it has two real uses.
-- Names say what a thing is. Comments say why, not what.
-- Handle an error where it happens, or pass it on with context.
-- Explain in the pull request why a new dependency is needed.
-
-A pull request cannot pass with a warning, a function over 60 lines or with cognitive complexity above 15, `unwrap`, `panic` or unchecked indexing outside tests, `unsafe`, line coverage below 85%, or a dependency refused by [deny.toml](deny.toml).
+If you use an AI tool, you answer for the result. Do not credit the tool in commits or pull requests.
 
 By contributing, you agree to license your contribution under the [MIT license](LICENSE) and to follow the [code of conduct](CODE_OF_CONDUCT.md).

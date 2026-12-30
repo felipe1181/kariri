@@ -1,0 +1,5 @@
+# Everyone and CI use the same compiler, so a gate gives the same answer everywhere.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy", "llvm-tools"]
