@@ -1,7 +1,7 @@
 # 0012. Intermediate representation
 
 **Status:** In progress\
-**Activities:** 2.1, 2.2 and 2.16. Activities 2.4 to 2.6 extend it.
+**Activities:** 2.1, 2.2, 2.16 and 2.21. Activities 2.4 to 2.6 extend it.
 
 ## Problem
 
@@ -22,7 +22,7 @@ The intermediate representation, or IR, is the program after every such decision
    | `goto b1` | Go to a block |
    | `if %3 goto b2 else b4` | Choose between two blocks |
    | `return %1` | Give the result to the caller |
-   | `stop "message"` | End the program with an error |
+   | `stop "message"` | End the program with an error. It comes with the first activity that needs it |
 
 4. An instruction does one thing and assigns at most one local. Its operands are locals or constants, never another instruction.
 5. Each instruction or ending that can stop the program carries its position in the source.
@@ -107,21 +107,22 @@ b4:
 
 ## Errors
 
-- **Something that cannot run yet**, such as `table` before stage 3: `` `table` cannot run yet ``, at its position, with the help "`kariri check` already verifies it". This holds even if nothing uses the declaration.
+- **Something that cannot run yet**, such as `table` before stage 3: `` `table` cannot run yet ``, at its position, with the help "`kariri check` already verifies it". This holds even if nothing uses the declaration. A `type` gives no code, and `test` blocks are not part of the program.
+- **The program is too large:** `the program is too large`, with the help "divide it into smaller programs".
 - **The verifier refuses the IR:** `the compiler made a mistake in the function sum_to: %3 is read before it has a value`, and a request to report it. The program does not run.
 
 ## Safety and limits
 
 - Lowering goes only as deep as the parser allows, so it cannot exhaust the stack.
-- Each piece of source is lowered once, so the IR grows in proportion to the source.
+- Each piece of source is lowered once. A short call can still stand for many default values, so a program has at most 1,000,000 locals, instructions and arguments.
 - Lowering a program that the checker accepted never crashes the compiler. A case that was forgotten gives the first error above.
 
 ## Done when
 
-- [ ] Tests compare the IR of functions, numbers, `if` and loops with the expected text.
+- [x] Tests compare the IR of functions, numbers, `if` and loops with the expected text.
 - [ ] A test for each rule of the verifier shows broken IR being refused.
-- [ ] Every program in `examples/` and every damaged copy the checker accepts gives IR or an error, and never a crash.
-- [ ] Two runs over the same source give the same text.
+- [x] Every program in `examples/` and every damaged copy the checker accepts gives IR or an error, and never a crash.
+- [x] Two runs over the same source give the same text.
 
 ## Open questions
 

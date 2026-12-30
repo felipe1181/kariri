@@ -166,6 +166,9 @@ impl Checker<'_> {
         for arg in args {
             let at = find_param(signature, &missing, arg)?;
             let param = missing.remove(at);
+            if let Some(at) = signature.params.iter().position(|p| p.name == param.name) {
+                self.facts.set_parameter(arg.value.id, at);
+            }
             self.expect(&arg.value, &param.ty)?;
         }
         match missing.into_iter().find(|param| param.required) {

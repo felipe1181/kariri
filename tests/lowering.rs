@@ -1,0 +1,385 @@
+//! Checks the intermediate representation from the outside: source text in,
+//! its text out.
+
+use kariri::check::check;
+use kariri::lower::lower;
+use kariri::parser::parse;
+use std::fs;
+
+fn try_lower(source: &str) -> Result<String, String> {
+    let items = parse(source).unwrap();
+    let facts = check(&items).unwrap();
+    match lower(&items, &facts) {
+        Ok(program) => Ok(program.to_string()),
+        Err(errors) => {
+            let errors: Vec<String> = errors.iter().map(|e| e.render("a.kri", source)).collect();
+            Err(errors.join("\n"))
+        }
+    }
+}
+
+/// Compares without the spaces at the start of each line.
+#[track_caller]
+fn gives(source: &str, expected: &str) {
+    let trimmed = |text: &str| {
+        let lines: Vec<&str> = text.trim().lines().map(str::trim).collect();
+        lines.join("\n")
+    };
+    let found = try_lower(source).unwrap();
+    assert_eq!(trimmed(&found), trimmed(expected), "\n{found}");
+}
+
+/// The program and the text in the spec are the same as here.
+#[test]
+fn the_example_in_the_spec_is_right() {
+    let spec = fs::read_to_string("specs/0012-intermediate-representation.md").unwrap();
+    let block = |start: &str| {
+        let (_, rest) = spec.split_once(start).unwrap();
+        rest.split("```").next().unwrap().to_string()
+    };
+    let expected = block("```text\n");
+    assert_eq!(try_lower(&block("```kri\n")).unwrap(), expected);
+}
+
+#[test]
+fn only_int_arithmetic_can_stop() {
+    gives(
+        "fn f(a: Int, x: Float) -> Bool { -a / 2 > a && x % 2 < -x }",
+        "fn f(%0 a: Int, %1 x: Float) -> Bool
+         %2: Bool
+         %3: Int
+         %4: Int
+         %5: Bool
+         %6: Float
+         %7: Float
+         %8: Bool
+         b0:
+         %3 = neg %0 @1:34
+         %4 = div %3, 2 @1:34
+         %5 = greater %4, %0
+         if %5 goto b1 else b3
+         b1:
+         %6 = rem %1, 2.0
+         %7 = neg %1
+         %8 = less %6, %7
+         if %8 goto b2 else b3
+         b2:
+         %2 = true
+         goto b4
+         b3:
+         %2 = false
+         goto b4
+         b4:
+         return %2",
+    );
+}
+
+#[test]
+fn a_condition_runs_only_what_it_needs() {
+    gives(
+        "fn f(a: Bool, b: Bool, c: Bool) -> Int { if a || !(b && c) { 1 } else { 2 } }",
+        "fn f(%0 a: Bool, %1 b: Bool, %2 c: Bool) -> Int
+         %3: Int
+         b0:
+         if %0 goto b3 else b1
+         b1:
+         if %1 goto b2 else b3
+         b2:
+         if %2 goto b4 else b3
+         b3:
+         %3 = 1
+         goto b5
+         b4:
+         %3 = 2
+         goto b5
+         b5:
+         return %3",
+    );
+}
+
+#[test]
+fn a_loop_can_be_left_and_continued() {
+    gives(
+        "fn f(n: Int) {
+           var i = 0
+           while true {
+             i += 1
+             if i == n { continue }
+             if i > 9 { return }
+             break
+           }
+         }",
+        "fn f(%0 n: Int)
+         %1 i: Int
+         %2: Bool
+         %3: Bool
+         b0:
+         %1 = 0
+         goto b1
+         b1:
+         if true goto b2 else b9
+         b2:
+         %1 = add %1, 1 @4:14
+         %2 = equal %1, %0
+         if %2 goto b3 else b4
+         b3:
+         goto b1
+         b4:
+         goto b5
+         b5:
+         %3 = greater %1, 9
+         if %3 goto b6 else b7
+         b6:
+         return
+         b7:
+         goto b8
+         b8:
+         goto b9
+         b9:
+         return",
+    );
+}
+
+/// The end of the range is read once, and outside the loop.
+#[test]
+fn a_range_is_fixed_before_the_loop() {
+    gives(
+        "fn f() { var n = 3\nfor n in n..n { }\nfor _ in 0..n { n = 0 } }",
+        "fn f()
+         %0 n: Int
+         %1 n: Int
+         %2: Int
+         %3: Bool
+         %4: Int
+         %5: Int
+         %6: Bool
+         b0:
+         %0 = 3
+         %1 = %0
+         %2 = %0
+         goto b1
+         b1:
+         %3 = less %1, %2
+         if %3 goto b2 else b4
+         b2:
+         goto b3
+         b3:
+         %1 = add %1, 1 @2:10
+         goto b1
+         b4:
+         %4 = 0
+         %5 = %0
+         goto b5
+         b5:
+         %6 = less %4, %5
+         if %6 goto b6 else b8
+         b6:
+         %0 = 0
+         goto b7
+         b7:
+         %4 = add %4, 1 @3:10
+         goto b5
+         b8:
+         return",
+    );
+}
+
+/// The left side is the value from before the right side changed it.
+#[test]
+fn values_are_read_from_left_to_right() {
+    gives(
+        "fn f(a: Bool) -> Int { var n = 1\nn - if a { n = 5\n2 } else { n } }",
+        "fn f(%0 a: Bool) -> Int
+         %1 n: Int
+         %2: Int
+         %3: Int
+         %4: Int
+         b0:
+         %1 = 1
+         %2 = %1
+         if %0 goto b1 else b2
+         b1:
+         %1 = 5
+         %3 = 2
+         goto b3
+         b2:
+         %3 = %1
+         goto b3
+         b3:
+         %4 = sub %2, %3 @2:1
+         return %4",
+    );
+}
+
+#[test]
+fn arguments_run_as_written_and_defaults_are_functions() {
+    gives(
+        "fn g(a: Int, b: Int = a + 1, c: Float = 2) -> Int { a }
+         fn f() -> Int { g(b: g(1), a: 3) }",
+        "fn g.b(%0 a: Int) -> Int
+         %1: Int
+         b0:
+         %1 = add %0, 1 @1:23
+         return %1
+
+         fn g.c(%0 a: Int, %1 b: Int) -> Float
+         b0:
+         return 2.0
+
+         fn g(%0 a: Int, %1 b: Int, %2 c: Float) -> Int
+         b0:
+         return %0
+
+         fn f() -> Int
+         %0: Int
+         %1: Float
+         %2: Int
+         %3: Float
+         %4: Int
+         b0:
+         %0 = call g.b(1)
+         %1 = call g.c(1, %0)
+         %2 = call g(1, %0, %1)
+         %3 = call g.c(3, %2)
+         %4 = call g(3, %2, %3)
+         return %4",
+    );
+}
+
+#[test]
+fn code_that_never_runs_is_not_written() {
+    gives(
+        "fn f(a: Bool) -> Int { if a { return 1 } else { return 2 } }
+         fn g() -> Int { f(if true { return 1 } else { return 2 }) }",
+        "fn f(%0 a: Bool) -> Int
+         b0:
+         if %0 goto b1 else b2
+         b1:
+         return 1
+         b2:
+         return 2
+
+         fn g() -> Int
+         %0: Int
+         b0:
+         if true goto b1 else b2
+         b1:
+         return 1
+         b2:
+         return 2",
+    );
+}
+
+#[test]
+fn a_call_without_a_result_assigns_nothing() {
+    gives(
+        "fn f(n: Int) { if n > 0 { f(n - 1) } }",
+        "fn f(%0 n: Int)
+         %1: Bool
+         %2: Int
+         b0:
+         %1 = greater %0, 0
+         if %1 goto b1 else b2
+         b1:
+         %2 = sub %0, 1 @1:29
+         call f(%2)
+         goto b3
+         b2:
+         goto b3
+         b3:
+         return",
+    );
+}
+
+#[test]
+fn what_cannot_run_yet_says_so() {
+    for (source, message) in [
+        ("table T { id: Id }", "1:1: `table` cannot run yet"),
+        ("cron \"0 3 * * *\" { }", "`cron` cannot run yet"),
+        ("queue q() { }", "`queue` cannot run yet"),
+        ("actor A { var n = 0 }", "`actor` cannot run yet"),
+        ("ai a() -> Int { \"x\" }", "`ai` cannot run yet"),
+        ("api /a public { }", "`api` cannot run yet"),
+        ("fn f() { print(1) }", "1:10: `print` cannot run yet"),
+        ("fn f(t: Str) { }", "a value of type Str cannot run yet"),
+        (
+            "fn f() -> Int! { 1 }",
+            "a value of type Int! cannot run yet",
+        ),
+        ("fn f() { let a = [1] }", "a list cannot run yet"),
+        (
+            "fn f() { let a = 1..2 }",
+            "a list of numbers cannot run yet",
+        ),
+        ("fn f() { for i in [1] { } }", "`for` over a list cannot"),
+        ("fn f() { let (a, b) = (1, 2) }", "a tuple cannot run yet"),
+        ("fn f() -> Float { 2.0.sqrt() }", "a method cannot run yet"),
+        (
+            "fn f() -> Int { match 1 { _ => 2 } }",
+            "`match` cannot run yet",
+        ),
+        ("fn f() { assert true }", "`assert` cannot run yet"),
+    ] {
+        let error = try_lower(source).expect_err(source);
+        assert!(error.contains(message), "{source}\n{error}");
+        assert!(error.contains("`kariri check` already verifies it"));
+    }
+}
+
+#[test]
+fn types_and_tests_give_no_code() {
+    gives("type P = { x: Int }\ntest \"a\" { assert 1 == 1 }", "");
+}
+
+#[test]
+fn each_declaration_reports_its_own_error() {
+    let error = try_lower("fn a() { print(1) }\nfn b() { print(2) }").unwrap_err();
+    assert_eq!(error.matches("cannot run yet").count(), 2, "{error}");
+}
+
+/// Each default receives the parameters before it, so a short file could ask
+/// for a program that does not fit in memory.
+#[test]
+fn a_program_has_a_largest_size() {
+    let params: Vec<String> = (0..2_000).map(|n| format!("p{n}: Int = {n}")).collect();
+    let result = try_lower(&format!("fn f({}) {{ }}", params.join(", ")));
+    let error = result.err().unwrap_or_default();
+    assert!(error.contains("the program is too large"), "{error}");
+}
+
+/// Damages correct programs and lowers what the checker still accepts.
+#[test]
+fn damaged_programs_never_crash() {
+    let mut sources = vec!["fn g(a: Int, b: Int = a + 1) -> Int { a * b }
+fn f(n: Int, ok: Bool) -> Float {
+  var x = 1.5
+  for i in 0..n { if i % 2 == 0 && !ok { continue } else { x = x * 2 } }
+  while x > 9 || ok { x /= 2 break }
+  if g(n) > 3 { return -x }
+  x
+}"
+    .replace(" break", "\nbreak")];
+    for entry in fs::read_dir("examples").unwrap() {
+        sources.push(fs::read_to_string(entry.unwrap().path()).unwrap());
+    }
+    let mut lowered = 0;
+    for source in sources {
+        for (at, c) in source.char_indices() {
+            let (before, after) = source.split_at(at);
+            let damaged = format!("{before}{}", &after[c.len_utf8()..]);
+            let Ok(items) = parse(&damaged) else { continue };
+            let Ok(facts) = check(&items) else { continue };
+            match lower(&items, &facts) {
+                Ok(program) => {
+                    lowered += 1;
+                    assert_eq!(Ok(program), lower(&items, &facts));
+                }
+                Err(errors) => assert!(
+                    errors.iter().all(|e| !e.message.contains("mistake")),
+                    "{damaged}\n{errors:?}"
+                ),
+            }
+        }
+    }
+    assert!(lowered > 50, "only {lowered} programs");
+}

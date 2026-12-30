@@ -12,6 +12,7 @@ Kariri is in pre-alpha. Every page says what works today and what is only planne
 | Know why something was decided | [Decisions](decisions.md) |
 | Know exactly how a feature must behave | [Specs](../specs/README.md) |
 | Change the compiler | [How the front end works](development/front-end.md) |
+| Change what comes after the checks | [How lowering works](development/lowering.md) |
 | Know what blocks a pull request | [Quality gates](development/quality-gates.md) |
 | Use an AI agent in this repository | [Working with AI agents](development/ai-agents.md) |
 

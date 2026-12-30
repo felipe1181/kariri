@@ -1,0 +1,360 @@
+//! Lowers expressions.
+
+use super::{cannot_run_yet, default_name, mistake, Label, Lowerer};
+use crate::ast::{Argument, Block, Expr, ExprKind};
+use crate::check::Meaning;
+use crate::diagnostic::{Position, Result};
+use crate::ir::{BinaryOperator, Ending, LocalId, Operand, Operation, Type, UnaryOperator};
+use crate::token::Symbol;
+
+/// The result of an expression, before it has a place to stay.
+pub(super) enum Computed {
+    /// Gives no value, or never ends.
+    Nothing,
+    Operand(Operand),
+    /// Still to be written, with its position if it can stop the program.
+    Operation(Operation, Option<Position>),
+}
+
+/// Stands for a value in code that never runs, which is not written.
+const NEVER: Operand = Operand::Bool(false);
+
+impl<'a> Lowerer<'a> {
+    /// Lowers an expression and gives its value, if it has one.
+    pub(super) fn value(&mut self, expr: &'a Expr) -> Result<Option<Operand>> {
+        let computed = self.compute(expr)?;
+        let ty = self.ty(expr.id, expr.position)?;
+        Ok(ty.map(|ty| self.keep(computed, ty)))
+    }
+
+    /// Lowers an expression whose value is needed.
+    pub(super) fn operand(&mut self, expr: &'a Expr) -> Result<Operand> {
+        match self.value(expr)? {
+            Some(value) => Ok(value),
+            None if !self.builder.is_reachable() => Ok(NEVER),
+            None => Err(mistake(expr.position, "a value is missing")),
+        }
+    }
+
+    /// Gives an operation a new local. An operand stays where it is.
+    pub(super) fn keep(&mut self, computed: Computed, ty: Type) -> Operand {
+        match computed {
+            Computed::Nothing => NEVER,
+            Computed::Operand(value) => value,
+            operation => {
+                let local = self.builder.local(None, ty);
+                self.store(local, operation);
+                Operand::Local(local)
+            }
+        }
+    }
+
+    pub(super) fn store(&mut self, target: LocalId, computed: Computed) {
+        match computed {
+            Computed::Nothing => {}
+            Computed::Operand(value) => self.builder.assign(target, value),
+            Computed::Operation(operation, position) => {
+                self.builder.emit(Some(target), operation, position);
+            }
+        }
+    }
+
+    pub(super) fn compute(&mut self, expr: &'a Expr) -> Result<Computed> {
+        let position = expr.position;
+        match &expr.kind {
+            ExprKind::Integer(digits) | ExprKind::Decimal(digits) => {
+                self.number(expr, digits).map(Computed::Operand)
+            }
+            ExprKind::Bool(value) => Ok(Computed::Operand(Operand::Bool(*value))),
+            ExprKind::Name(name) => self.name(expr, name).map(Computed::Operand),
+            ExprKind::Unary { operator, value } => self.unary(expr, *operator, value),
+            ExprKind::Binary {
+                operator: Symbol::And | Symbol::Or,
+                ..
+            } => self.answer(expr),
+            ExprKind::Binary {
+                operator,
+                left,
+                right,
+            } => self.binary(left, *operator, right),
+            ExprKind::Call { callee, args } => self.call(callee, args),
+            ExprKind::Block(block) => {
+                let value = self.block(block)?;
+                Ok(value.map_or(Computed::Nothing, Computed::Operand))
+            }
+            ExprKind::If {
+                condition,
+                then,
+                otherwise,
+            } => self.if_value(expr, condition, then, otherwise.as_deref()),
+            _ => Err(cannot_run_yet(position, unsupported(&expr.kind))),
+        }
+    }
+
+    fn number(&self, expr: &Expr, digits: &str) -> Result<Operand> {
+        let number = match self.ty(expr.id, expr.position)? {
+            Some(Type::Int) => digits.parse().map(Operand::Int).ok(),
+            _ => digits.parse().map(Operand::Float).ok(),
+        };
+        number.ok_or_else(|| mistake(expr.position, "this is not a number"))
+    }
+
+    fn name(&self, expr: &Expr, name: &str) -> Result<Operand> {
+        if self.facts.meaning(expr.id) != Some(&Meaning::Variable) {
+            return Err(cannot_run_yet(expr.position, &format!("`{name}`")));
+        }
+        // Refuses a variable of a type that has no place yet.
+        self.ty(expr.id, expr.position)?;
+        self.variable(name, expr.position).map(Operand::Local)
+    }
+
+    fn unary(&mut self, expr: &'a Expr, operator: Symbol, value: &'a Expr) -> Result<Computed> {
+        let ty = self.ty(expr.id, expr.position)?;
+        let value = self.operand(value)?;
+        let (operator, position) = match (operator, ty) {
+            (Symbol::Bang, _) => (UnaryOperator::Not, None),
+            (_, Some(Type::Int)) => (UnaryOperator::Negate, Some(expr.position)),
+            _ => (UnaryOperator::Negate, None),
+        };
+        Ok(Computed::Operation(
+            Operation::Unary(operator, value),
+            position,
+        ))
+    }
+
+    pub(super) fn binary(
+        &mut self,
+        left: &'a Expr,
+        operator: Symbol,
+        right: &'a Expr,
+    ) -> Result<Computed> {
+        let position = left.position;
+        let Some(operator) = binary_operator(operator) else {
+            return Err(cannot_run_yet(position, "a list of numbers"));
+        };
+        let is_int = self.ty(left.id, position)? == Some(Type::Int);
+        let first = self.operand(left)?;
+        let first = if is_simple(right) {
+            first
+        } else {
+            self.settled(first, left)?
+        };
+        let second = self.operand(right)?;
+        let can_stop = is_int && operator.is_arithmetic();
+        Ok(Computed::Operation(
+            Operation::Binary(operator, first, second),
+            can_stop.then_some(position),
+        ))
+    }
+
+    /// Copies the value of a variable that can change before it is used. In
+    /// `n + if ok { n = 5 ... }`, the left side is the old `n`.
+    pub(super) fn settled(&mut self, value: Operand, expr: &Expr) -> Result<Operand> {
+        let Operand::Local(from) = value else {
+            return Ok(value);
+        };
+        if !self.mutable.contains(&from) {
+            return Ok(value);
+        }
+        let Some(ty) = self.ty(expr.id, expr.position)? else {
+            return Ok(value);
+        };
+        let copy = self.builder.local(None, ty);
+        self.builder.assign(copy, value);
+        Ok(Operand::Local(copy))
+    }
+
+    /// Gives `true` or `false` from an expression made of `&&` and `||`.
+    fn answer(&mut self, expr: &'a Expr) -> Result<Computed> {
+        let answer = self.builder.local(None, Type::Bool);
+        let yes = self.builder.label();
+        let no = self.builder.label();
+        let after = self.builder.label();
+        self.branch(expr, yes, no)?;
+        for (label, value) in [(yes, true), (no, false)] {
+            self.builder.begin(label);
+            self.builder.assign(answer, Operand::Bool(value));
+            self.builder.goto(after);
+        }
+        self.builder.begin(after);
+        Ok(Computed::Operand(Operand::Local(answer)))
+    }
+
+    /// Goes to one of two blocks. The right side of `&&` and `||` runs only
+    /// when the left one does not settle the answer.
+    pub(super) fn branch(&mut self, condition: &'a Expr, yes: Label, no: Label) -> Result<()> {
+        match &condition.kind {
+            ExprKind::Binary {
+                operator: operator @ (Symbol::And | Symbol::Or),
+                left,
+                right,
+            } => {
+                let middle = self.builder.label();
+                if *operator == Symbol::And {
+                    self.branch(left, middle, no)?;
+                } else {
+                    self.branch(left, yes, middle)?;
+                }
+                self.builder.begin(middle);
+                self.branch(right, yes, no)
+            }
+            ExprKind::Unary {
+                operator: Symbol::Bang,
+                value,
+            } => self.branch(value, no, yes),
+            _ => {
+                let condition = self.operand(condition)?;
+                self.builder.end(Ending::If {
+                    condition,
+                    then: yes,
+                    otherwise: no,
+                });
+                Ok(())
+            }
+        }
+    }
+
+    fn if_value(
+        &mut self,
+        expr: &Expr,
+        condition: &'a Expr,
+        then: &'a Block,
+        otherwise: Option<&'a Expr>,
+    ) -> Result<Computed> {
+        let result = self
+            .ty(expr.id, expr.position)?
+            .map(|ty| self.builder.local(None, ty));
+        let yes = self.builder.label();
+        let no = self.builder.label();
+        let after = self.builder.label();
+        self.branch(condition, yes, no)?;
+        self.builder.begin(yes);
+        let value = self.block(then)?;
+        self.arrive(result, value, after);
+        self.builder.begin(no);
+        let value = match otherwise {
+            Some(otherwise) => self.value(otherwise)?,
+            None => None,
+        };
+        self.arrive(result, value, after);
+        self.builder.begin(after);
+        Ok(result.map_or(Computed::Nothing, |local| {
+            Computed::Operand(Operand::Local(local))
+        }))
+    }
+
+    /// Ends one side of an `if`, with its value in the place both sides share.
+    fn arrive(&mut self, result: Option<LocalId>, value: Option<Operand>, after: Label) {
+        if let (Some(result), Some(value)) = (result, value) {
+            self.builder.assign(result, value);
+        }
+        self.builder.goto(after);
+    }
+
+    fn call(&mut self, callee: &'a Expr, args: &'a [Argument]) -> Result<Computed> {
+        let position = callee.position;
+        let ExprKind::Name(name) = &callee.kind else {
+            return Err(cannot_run_yet(position, "a method"));
+        };
+        if self.facts.meaning(callee.id) != Some(&Meaning::Function) {
+            return Err(cannot_run_yet(position, &format!("`{name}`")));
+        }
+        let args = self.arguments(position, name, args)?;
+        let call = Operation::Call {
+            function: name.clone(),
+            args,
+        };
+        let signature = self.facts.function(name);
+        if signature.is_some_and(|s| s.result == crate::check::ty::Ty::Unit) {
+            self.builder.emit(None, call, None);
+            return Ok(Computed::Nothing);
+        }
+        Ok(Computed::Operation(call, None))
+    }
+
+    /// Lowers the arguments in the order they are written, and gives them in
+    /// the order of the parameters, with the default values that are missing.
+    fn arguments(
+        &mut self,
+        position: Position,
+        name: &str,
+        args: &'a [Argument],
+    ) -> Result<Vec<Operand>> {
+        let Some(signature) = self.facts.function(name) else {
+            return Err(mistake(position, "a function has no signature"));
+        };
+        let mut given: Vec<Option<Operand>> = vec![None; signature.params.len()];
+        let last_change = args.iter().rposition(|arg| !is_simple(&arg.value));
+        for (at, arg) in args.iter().enumerate() {
+            let mut value = self.operand(&arg.value)?;
+            if last_change.is_some_and(|last| at < last) {
+                value = self.settled(value, &arg.value)?;
+            }
+            let place = self.facts.parameter(arg.value.id);
+            if let Some(place) = place.and_then(|place| given.get_mut(place)) {
+                *place = Some(value);
+            }
+        }
+        let mut complete = Vec::new();
+        for (param, value) in signature.params.iter().zip(given) {
+            let value = match value {
+                Some(value) => value,
+                None => {
+                    self.check_size(position)?;
+                    let default = Operation::Call {
+                        function: default_name(name, &param.name),
+                        args: complete.clone(),
+                    };
+                    let ty = super::ir_type(&param.ty, position)?;
+                    self.keep(Computed::Operation(default, None), ty)
+                }
+            };
+            complete.push(value);
+        }
+        Ok(complete)
+    }
+}
+
+/// Whether running the expression can change no variable.
+fn is_simple(expr: &Expr) -> bool {
+    matches!(
+        expr.kind,
+        ExprKind::Name(_) | ExprKind::Integer(_) | ExprKind::Decimal(_) | ExprKind::Bool(_)
+    )
+}
+
+fn binary_operator(symbol: Symbol) -> Option<BinaryOperator> {
+    Some(match symbol {
+        Symbol::Plus => BinaryOperator::Add,
+        Symbol::Minus => BinaryOperator::Subtract,
+        Symbol::Star => BinaryOperator::Multiply,
+        Symbol::Slash => BinaryOperator::Divide,
+        Symbol::Percent => BinaryOperator::Remainder,
+        Symbol::Equal => BinaryOperator::Equal,
+        Symbol::NotEqual => BinaryOperator::NotEqual,
+        Symbol::Less => BinaryOperator::Less,
+        Symbol::LessEqual => BinaryOperator::LessEqual,
+        Symbol::Greater => BinaryOperator::Greater,
+        Symbol::GreaterEqual => BinaryOperator::GreaterEqual,
+        _ => return None,
+    })
+}
+
+/// Names an expression that has no lowering yet.
+fn unsupported(kind: &ExprKind) -> &'static str {
+    match kind {
+        ExprKind::Text(_) => "text",
+        ExprKind::Duration(_) => "a duration",
+        ExprKind::Money(_) => "money",
+        ExprKind::None => "`none`",
+        ExprKind::List(_) | ExprKind::Index { .. } => "a list",
+        ExprKind::Map(_) => "a map",
+        ExprKind::Tuple(_) => "a tuple",
+        ExprKind::Field { .. } => "a field",
+        ExprKind::Is { .. } => "`is`",
+        ExprKind::Match { .. } => "`match`",
+        ExprKind::Try(_) => "`?`",
+        ExprKind::Atomic(_) => "`atomic`",
+        _ => "this expression",
+    }
+}

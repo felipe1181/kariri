@@ -19,7 +19,7 @@ flowchart TB
   types --> tools["context, fix, cost"]
 
   classDef planned stroke-dasharray: 5 4
-  class ir,cranelift,llvm,wasm,binary,tools planned
+  class cranelift,llvm,wasm,binary,tools planned
 ```
 
 | Step | What it does | Status |
@@ -27,7 +27,7 @@ flowchart TB
 | Lexer | Splits the text into tokens and tracks brackets, so that a line break inside `( )` is ignored | Works |
 | Parser | Builds the syntax tree and stops at the first error | Works |
 | Type checker | Resolves names, infers types and requires absences and failures to be handled. Each declaration reports its first error | Works |
-| Intermediate representation | Writes every decision about meaning once, so that both back ends agree. Later steps on it remove copies, choose stack or arena, and turn waiting tasks into state machines. See its [spec](../../specs/0012-intermediate-representation.md) | Planned |
+| Intermediate representation | Writes every decision about meaning once, so that both back ends agree. Later steps on it remove copies, choose stack or arena, and turn waiting tasks into state machines. See its [spec](../../specs/0012-intermediate-representation.md) | Works for functions, `Int`, `Float`, `Bool`, `if` and loops. No command uses it yet |
 | Cranelift and LLVM | Write machine code for arm64 and x86-64 | Planned |
 
 Two back ends serve two needs. Cranelift compiles quickly while you develop, and LLVM produces the code that goes to production. A gate will run both and compare the results.
@@ -40,6 +40,10 @@ An arrow means "uses". The front end has no dependencies outside the standard li
 flowchart LR
   main["main.rs<br/>command"] --> check["check/<br/>names and types"]
   main --> parser["parser/<br/>grammar rules"]
+  lower["lower/<br/>tree to IR"] --> check
+  lower --> ir["ir/<br/>intermediate representation"]
+  lower --> ast
+  ir --> diagnostic
   check --> ast
   check --> token
   check --> diagnostic
