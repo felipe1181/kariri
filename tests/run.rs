@@ -1,4 +1,5 @@
 //! Runs programs with `kariri run`, as a person would, and reads what they show.
+//! Each one is also compiled with `kariri build`, and must do exactly the same.
 
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -17,10 +18,27 @@ fn kariri() -> Command {
     command
 }
 
+#[track_caller]
 fn run(name: &str, source: &str) -> Output {
     file(name, source);
     let file = format!("{name}.kri");
-    kariri().args(["run", &file]).output().unwrap()
+    let ran = kariri().args(["run", &file]).output().unwrap();
+    let kept = build_and_start(name, &file);
+    assert_eq!(text(&kept.stdout), text(&ran.stdout), "{source}");
+    assert_eq!(text(&kept.stderr), text(&ran.stderr), "{source}");
+    assert_eq!(kept.status.code(), ran.status.code(), "{source}");
+    ran
+}
+
+/// Gives the errors of `kariri build` when there is no program to start.
+fn build_and_start(name: &str, file: &str) -> Output {
+    let built = kariri().args(["build", file]).output().unwrap();
+    if !built.status.success() {
+        return built;
+    }
+    let program = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(program);
+    Command::new(path).output().unwrap()
 }
 
 /// The text without the line breaks of Windows.

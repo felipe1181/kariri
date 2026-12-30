@@ -30,6 +30,7 @@ The first line turns on the hooks: format, lints, documentation and tests run be
 | No silenced rule | clippy | Any `#[allow(...)]` appears | `Cargo.toml` |
 | `unsafe` only in the runtime | rustc, clippy | `unsafe` appears in the compiler, or in `runtime/` without a written reason | `Cargo.toml`, `runtime/Cargo.toml` |
 | Tests | cargo test, on Linux, macOS and Windows | A test fails | `tests/`, `src/` |
+| Same output | `tests/run.rs` | A test program shows, or ends with, something different with `kariri run` and with `kariri build` | `tests/run.rs` |
 | Repository | `tests/project.rs` | A link is broken, a spec lacks a section, or the skills differ between agents | `tests/project.rs` |
 | Guide | `tests/types.rs` | A program in the guide is wrong, or the guide passes 7,000 bytes, about 2,000 tokens | `tests/types.rs` |
 | Coverage | cargo-llvm-cov | Line coverage is below 85% | `scripts/check.sh` |
@@ -41,7 +42,6 @@ The first line turns on the hooks: format, lints, documentation and tests run be
 | --- | --- | --- |
 | Hostile input | Fuzzing crashes or hangs the compiler | 1.10 |
 | Arithmetic | An operation can overflow without being handled | 1.11 |
-| Same output | `kariri run` and `kariri build` give different results | 2.8 |
 | Performance | A benchmark gets more than 5% slower | 2.9 |
 | Release | The signature or the origin does not match | 5.6 |
 

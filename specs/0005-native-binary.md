@@ -77,7 +77,7 @@ Before running:
   | Counting words | Text and maps |
   | Sorting and grouping orders | Lists and functions given to methods |
 
-- [ ] A gate runs every test program with `run` and with `build`, and compares the output.
+- [x] A gate runs every test program with `run` and with `build`, and compares the output.
 - [ ] A memory checker finds no leak or invalid access in the test programs.
 - [ ] Two builds of the same source give identical files.
 - [ ] CI covers Linux on arm64 and x86-64.
