@@ -6,7 +6,7 @@ use super::methods::{fields, is_number, methods, Method, Returns, WithFunction, 
 use super::mismatch::{mismatch, unwrapping};
 use super::signature::{Param, Signature};
 use super::symbols::{unknown, Declared};
-use super::ty::Ty;
+use super::ty::{Module, Ty};
 use super::{Checker, Want};
 use crate::ast::{Argument, Expr, ExprKind};
 use crate::diagnostic::{Diagnostic, Position, Result};
@@ -71,6 +71,22 @@ impl Checker<'_> {
         self.arguments(position, name, &signature, args)
     }
 
+    fn call_module(
+        &mut self,
+        position: Position,
+        module: Module,
+        name: &str,
+        args: &[Argument],
+    ) -> Result<Ty> {
+        let functions = module_functions(module);
+        let Some((_, signature)) = functions.iter().find(|(known, _)| *known == name) else {
+            let known = functions.iter().map(|(known, _)| *known);
+            let owner = Ty::Module(module);
+            return Err(no_member(position, &owner, "function", name, known));
+        };
+        self.arguments(position, name, signature, args)
+    }
+
     pub(super) fn call_method(
         &mut self,
         receiver: &Expr,
@@ -84,12 +100,7 @@ impl Checker<'_> {
             self.leave_database(position, owner)?;
         }
         if let Ty::Module(module) = owner {
-            let functions = module_functions(*module);
-            let Some((_, signature)) = functions.iter().find(|(known, _)| *known == name) else {
-                let known = functions.iter().map(|(known, _)| *known);
-                return Err(no_member(position, owner, "function", name, known));
-            };
-            return self.arguments(position, name, signature, args);
+            return self.call_module(position, *module, name, args);
         }
         if *owner == Ty::Response && name == "json" {
             return self.json(position, args, hint);
@@ -107,14 +118,7 @@ impl Checker<'_> {
         match chosen.or(named.first()) {
             Some(Method::Plain(signature)) => self.arguments(position, name, signature, args),
             Some(Method::WithFunction(method)) => self.with_function(position, name, method, args),
-            None => {
-                if fields(owner).iter().any(|(field, _)| *field == name) {
-                    let message = format!("`{name}` is a field: remove the parentheses");
-                    return Err(Diagnostic::new(position, message));
-                }
-                let known = known.iter().map(|(method, _)| *method);
-                Err(no_member(position, owner, "method", name, known))
-            }
+            None => Err(unknown_method(position, owner, name, &known)),
         }
     }
 
@@ -261,6 +265,20 @@ impl Checker<'_> {
         };
         Err(mismatch(position, &expected, found))
     }
+}
+
+fn unknown_method(
+    position: Position,
+    owner: &Ty,
+    name: &str,
+    known: &[(&str, Method)],
+) -> Diagnostic {
+    if fields(owner).iter().any(|(field, _)| *field == name) {
+        let message = format!("`{name}` is a field: remove the parentheses");
+        return Diagnostic::new(position, message);
+    }
+    let known = known.iter().map(|(method, _)| *method);
+    no_member(position, owner, "method", name, known)
 }
 
 /// Whether a method that shares its name with others is the one being called.
