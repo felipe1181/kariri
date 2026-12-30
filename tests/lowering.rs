@@ -318,6 +318,12 @@ fn what_cannot_run_yet_says_so() {
             "fn f() -> Int { match 1 { _ => 2 } }",
             "`match` cannot run yet",
         ),
+        ("fn f() { let a = 2s }", "a duration cannot run yet"),
+        ("fn f() { let a = 2 usd }", "money cannot run yet"),
+        ("fn f() { let a = {1: 2} }", "a map cannot run yet"),
+        ("fn f() { let a = (1, 2) }", "a tuple cannot run yet"),
+        ("fn f() { let a = atomic { 1 } }", "`atomic` cannot run yet"),
+        ("fn f() { if 1 is 1 { } }", "`is` cannot run yet"),
         ("fn f() { assert true }", "`assert` cannot run yet"),
     ] {
         let error = try_lower(source).expect_err(source);

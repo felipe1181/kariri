@@ -129,8 +129,11 @@ fn loops_conditions_and_calls_work_together() {
            let y = x - if x > 3 || x / 0 == 1 { x = 4\n1 } else { 2 }
            print(x)
            print(y)
-         }",
-        "6765 178 25 10 4 9",
+           print(sub(x, if x == 4 { x = 1\n2 } else { 0 }))
+           x += 9\nprint(x)\nx -= 3\nprint(x)\nx *= 4\nprint(x)\nx /= 5\nprint(x)
+         }
+         fn sub(a: Int, b: Int) -> Int { a - b }",
+        "6765 178 25 10 4 9 2 10 7 28 5",
     );
 }
 
@@ -183,6 +186,23 @@ fn deep_calls_that_fit_are_allowed() {
          fn main() { print(sum(100000)) }",
         "5000050000",
     );
+}
+
+/// Its locals take more than a page, so the stack must be touched in order.
+#[test]
+fn a_function_can_have_many_variables() {
+    let declare: String = (0..2_000)
+        .map(|n| format!("var v{n} = n + {n}\n"))
+        .collect();
+    let add: String = (0..2_000)
+        .map(|n| format!("n = n + v{n}\nv{n} = n\n"))
+        .collect();
+    let source = format!(
+        "fn many(start: Int) -> Int {{\nvar n = start\n{declare}{add}n }}
+         fn main() {{ print(many(1)) }}"
+    );
+    // One, and then 1 + 0, 1 + 1, 1 + 2 and so on.
+    shows("many", &source, "2001001");
 }
 
 #[test]

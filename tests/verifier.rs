@@ -123,9 +123,9 @@ fn what_is_named_must_exist() {
     let lost = Operand::Local(LocalId(9));
     assert!(one(Operation::Use(lost)).contains("there is no %9"));
     assert!(one(call("g", vec![])).contains("there is no such function"));
-    for ending in [Ending::Goto(BlockId(5)), choose(0, 5), choose(5, 0)] {
+    for ending in [Ending::Goto(BlockId(1)), choose(0, 1), choose(1, 0)] {
         let found = refusal(function(vec![block(vec![], ending)]));
-        assert!(found.contains("there is no b5"), "{found}");
+        assert!(found.contains("there is no b1"), "{found}");
     }
     assert_eq!(refusal(function(vec![])), "it has no blocks");
     let mut no_locals = function(vec![block(vec![], RETURN)]);
@@ -164,6 +164,23 @@ fn types_must_agree() {
         let found = refusal(function(vec![block(vec![], ending)]));
         assert!(found.contains("do not agree"), "{found}");
     }
+}
+
+/// The result has the right place, so only the operands can be wrong.
+#[test]
+fn only_equality_compares_answers() {
+    let yes = Operand::Bool(true);
+    let compare = |operator| {
+        let mut compared = function(vec![block(
+            vec![set(Operation::Binary(operator, yes, yes))],
+            RETURN,
+        )]);
+        compared.locals[1].ty = Type::Bool;
+        refusal(compared)
+    };
+    assert_eq!(compare(BinaryOperator::Equal), "accepted");
+    assert_eq!(compare(BinaryOperator::NotEqual), "accepted");
+    assert!(compare(BinaryOperator::Less).contains("do not agree"));
 }
 
 #[test]

@@ -35,13 +35,13 @@ impl<'a> Writer<'a> {
         }
     }
 
-    pub fn write(mut self) -> String {
+    pub fn write(mut self, attributes: &str) -> String {
         let types = self.function.locals.iter().map(|local| type_name(local.ty));
         let types: Vec<&str> = types.collect();
         let params = types.iter().take(self.function.params).enumerate();
         let params: Vec<String> = params.map(|(at, ty)| format!("{ty} %p{at}")).collect();
         self.text = format!(
-            "define internal {} @kri.{}({}) \"probe-stack\"=\"inline-asm\" {{\nstart:\n",
+            "define internal {} @kri.{}({}) {attributes}{{\nstart:\n",
             result_name(self.function.result),
             self.function.name,
             params.join(", ")

@@ -9,6 +9,24 @@ use crate::ir::{Program, Type};
 use function::Writer;
 use std::collections::BTreeMap;
 
+/// The system where the program will run, when LLVM needs to know it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum System {
+    Windows,
+    Other,
+}
+
+impl System {
+    /// Makes a function with large locals touch each page of the stack in
+    /// order. On Windows, LLVM already does it by itself.
+    fn attributes(self) -> &'static str {
+        match self {
+            Self::Windows => "",
+            Self::Other => "\"probe-stack\"=\"inline-asm\" ",
+        }
+    }
+}
+
 /// What each function gives back.
 type Results<'a> = BTreeMap<&'a str, Option<Type>>;
 
@@ -28,7 +46,7 @@ declare void @kariri_stop(i32, i64, i64) cold noreturn
 
 /// Gives the text of a program that starts at its function `main`. Errors
 /// while it runs show `file`.
-pub fn write(program: &Program, file: &str) -> String {
+pub fn write(program: &Program, file: &str, system: System) -> String {
     let mut text = format!(
         "{DECLARATIONS}@file = private constant [{} x i8] c\"{}\"\n",
         file.len(),
@@ -38,7 +56,7 @@ pub fn write(program: &Program, file: &str) -> String {
     let results: Results = functions.map(|f| (f.name.as_str(), f.result)).collect();
     for function in &program.functions {
         text.push('\n');
-        text.push_str(&Writer::new(function, &results).write());
+        text.push_str(&Writer::new(function, &results).write(system.attributes()));
     }
     text.push_str(&format!(
         "\ndefine i32 @main() {{\n  \

@@ -1,9 +1,10 @@
 use kariri::ast::Item;
 use kariri::check::{check as check_types, Facts};
+use kariri::clang;
 use kariri::diagnostic::Diagnostic;
+use kariri::llvm::{self, System};
 use kariri::lower::{check_main, lower};
 use kariri::parser::parse;
-use kariri::{clang, llvm};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::SystemTime;
@@ -97,8 +98,14 @@ fn run(file: &str) -> Result<u8, String> {
         .map_err(|error| vec![error])
         .and_then(|()| lower(&items, &facts))
         .map_err(|errors| render(&errors, file, &source))?;
+    let system = if cfg!(windows) {
+        System::Windows
+    } else {
+        System::Other
+    };
     let folder = temporary_folder()?;
-    let result = compile(&llvm::write(&program, file), &folder).and_then(|program| start(&program));
+    let result =
+        compile(&llvm::write(&program, file, system), &folder).and_then(|program| start(&program));
     // The program has ended, so a folder left behind changes nothing for it.
     if let Err(error) = std::fs::remove_dir_all(&folder) {
         eprintln!("warning: cannot remove `{}`: {error}", folder.display());
@@ -133,13 +140,19 @@ fn compile(text: &str, folder: &Path) -> Result<PathBuf, String> {
             .map_err(|error| format!("cannot write `{}`: {error}", path.display()))
     };
     write("program.ll", text.as_bytes())?;
-    write("runtime.a", RUNTIME)?;
+    // Each linker knows a library by the ending of its own system.
+    let runtime = if cfg!(windows) {
+        "runtime.lib"
+    } else {
+        "runtime.a"
+    };
+    write(runtime, RUNTIME)?;
     let output = format!("program{}", std::env::consts::EXE_SUFFIX);
     let compiled = Command::new("clang")
         .current_dir(folder)
         .args(clang::arguments(
             "program.ll",
-            "runtime.a",
+            runtime,
             &output,
             env!("KARIRI_LIBRARIES"),
         ))
