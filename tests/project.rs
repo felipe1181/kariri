@@ -1,6 +1,6 @@
 //! Checks the repository itself: links, specs, plan and agent skills.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -200,5 +200,77 @@ fn every_agent_has_the_same_skills() {
             rules.contains(&format!("`{name}`")),
             "{name}: not in AGENTS.md"
         );
+    }
+}
+
+/// The modules of the compiler that each module uses, by the names after `crate::`.
+fn module_uses() -> BTreeMap<String, BTreeSet<String>> {
+    let mut uses: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for file in rust_files(Path::new("src")) {
+        let module = module_of(&file);
+        let text = read(&file);
+        let used = text.split("crate::").skip(1).map(|rest| {
+            let end = rest.find(|c: char| !c.is_alphanumeric() && c != '_');
+            rest[..end.unwrap_or(rest.len())].to_string()
+        });
+        let others = used.filter(|name| !name.is_empty() && *name != module);
+        uses.entry(module.clone()).or_default().extend(others);
+    }
+    uses
+}
+
+fn rust_files(folder: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for path in entries(folder) {
+        if path.is_dir() {
+            files.extend(rust_files(&path));
+        } else {
+            files.push(path);
+        }
+    }
+    files
+}
+
+/// `src/check/ty.rs` belongs to `check`, and `src/lexer.rs` to `lexer`.
+fn module_of(file: &Path) -> String {
+    let first = file.components().nth(1).unwrap().as_os_str();
+    first.to_string_lossy().trim_end_matches(".rs").to_string()
+}
+
+#[test]
+fn modules_have_no_cycles() {
+    let mut uses = module_uses();
+    assert!(uses["parser"].contains("lexer"));
+    // Takes away the modules that need nothing else, until none is left.
+    while !uses.is_empty() {
+        let free: Vec<String> = uses
+            .iter()
+            .filter(|(_, used)| used.iter().all(|name| !uses.contains_key(name)))
+            .map(|(module, _)| module.clone())
+            .collect();
+        assert!(!free.is_empty(), "modules that need each other: {uses:?}");
+        uses.retain(|module, _| !free.contains(module));
+    }
+}
+
+/// The rules of the language do not depend on how the program is used, so only
+/// the command touches files, the terminal and the system.
+#[test]
+fn only_the_command_touches_the_outside() {
+    let outside = [
+        "std::fs",
+        "std::env",
+        "std::net",
+        "std::process",
+        "println!",
+    ];
+    for file in rust_files(Path::new("src")) {
+        if file == Path::new("src/main.rs") {
+            continue;
+        }
+        let text = read(&file);
+        for name in outside {
+            assert!(!text.contains(name), "{}: uses {name}", file.display());
+        }
     }
 }

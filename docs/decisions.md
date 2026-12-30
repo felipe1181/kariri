@@ -73,3 +73,16 @@ Models know English terms best, and contributors come from anywhere.
 Coding agents already use the terminal, and the description of each MCP tool also costs tokens.
 
 **So** `kariri guide`, `kariri check` and `kariri init` are the main path. `kariri mcp` offers the same content in three tools, and becomes the recommended path only if the 50 tasks show that it is better.
+
+## 13. Risk, duplication and mutation are measured, not judged
+
+**Accepted on 2026-12-30.**
+
+Agents write much of the code, and they write it faster than people can read it. The limits follow the methods of Robert C. Martin for working with agents: test first, simple functions, and tests that are themselves tested.
+
+**So** CRAP, duplication and mutation are gates, with the limits in [Quality gates](development/quality-gates.md). They measure `main` as it is, with no list of exceptions.
+
+- Where a limit already in force was stricter, it stays.
+- A `match` counts as one decision. Counting each arm would push people to `_ =>`, which hides the cases the compiler checks today.
+- `tools/crap` is ours. The tools that exist count each arm of a `match`, and the calculation is small. It depends on `syn`, which never enters the compiler.
+- Mutation runs only on the changed code, because the whole compiler takes far longer than a pull request can wait.
