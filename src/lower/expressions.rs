@@ -256,7 +256,13 @@ impl<'a> Lowerer<'a> {
         let ExprKind::Name(name) = &callee.kind else {
             return Err(cannot_run_yet(position, "a method"));
         };
-        if self.facts.meaning(callee.id) != Some(&Meaning::Function) {
+        let meaning = self.facts.meaning(callee.id);
+        if let ("print", Some(Meaning::Builtin), [arg]) = (name.as_str(), meaning, args) {
+            let value = self.operand(&arg.value)?;
+            self.builder.emit(None, Operation::Print(value), None);
+            return Ok(Computed::Nothing);
+        }
+        if meaning != Some(&Meaning::Function) {
             return Err(cannot_run_yet(position, &format!("`{name}`")));
         }
         let args = self.arguments(position, name, args)?;

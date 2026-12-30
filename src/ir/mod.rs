@@ -76,6 +76,8 @@ pub enum Operation {
         function: String,
         args: Vec<Operand>,
     },
+    /// Writes the value and a line break to the standard output.
+    Print(Operand),
 }
 
 /// On `Int`, `Negate` stops the program if the result does not fit.

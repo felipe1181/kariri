@@ -15,6 +15,8 @@ git config core.hooksPath .githooks
 cargo install --locked cargo-llvm-cov cargo-deny
 ```
 
+The tests run programs, so they also need [`clang`](https://releases.llvm.org/). The machines of CI already have it.
+
 The first line turns on the hooks: format, lints, documentation and tests run before each commit. The compiler version comes from [`rust-toolchain.toml`](../../rust-toolchain.toml).
 
 ## Gates in force
@@ -26,7 +28,7 @@ The first line turns on the hooks: format, lints, documentation and tests run be
 | Simple code | clippy | A function has over 60 lines or cognitive complexity above 15 | `clippy.toml` |
 | No crashes | clippy | Production code uses `unwrap`, `expect`, `panic`, `todo`, `unreachable`, unchecked indexing or `as` | `Cargo.toml` |
 | No silenced rule | clippy | Any `#[allow(...)]` appears | `Cargo.toml` |
-| No `unsafe` | rustc | `unsafe` appears | `Cargo.toml` |
+| `unsafe` only in the runtime | rustc, clippy | `unsafe` appears in the compiler, or in `runtime/` without a written reason | `Cargo.toml`, `runtime/Cargo.toml` |
 | Tests | cargo test, on Linux, macOS and Windows | A test fails | `tests/`, `src/` |
 | Repository | `tests/project.rs` | A link is broken, a spec lacks a section, or the skills differ between agents | `tests/project.rs` |
 | Guide | `tests/types.rs` | A program in the guide is wrong, or the guide passes 7,000 bytes, about 2,000 tokens | `tests/types.rs` |
@@ -41,7 +43,6 @@ The first line turns on the hooks: format, lints, documentation and tests run be
 | Arithmetic | An operation can overflow without being handled | 1.11 |
 | Same output | `kariri run` and `kariri build` give different results | 2.8 |
 | Performance | A benchmark gets more than 5% slower | 2.9 |
-| `unsafe` in the runtime | It appears outside the runtime, or without a written reason | 2.3 |
 | Release | The signature or the origin does not match | 5.6 |
 
 Long tests will run every night and before each release, so that a pull request gets its answer within 10 minutes.

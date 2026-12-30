@@ -1,6 +1,6 @@
 # 0005. Native binary
 
-**Status:** Approved\
+**Status:** In progress\
 **Activities:** 2.3 to 2.9, 2.11 and 2.17 to 2.20
 
 ## Problem
@@ -62,7 +62,7 @@ Before running:
 - Memory is freed without a garbage collector, and safe code cannot access freed memory. Until activity 2.6 is done, memory is freed only when the program ends.
 - The compiler never runs code from the program or its packages while compiling.
 - `clang` is called directly, without a shell, so a file name cannot become a command.
-- Each function that calls another first confirms that there is stack left. Functions with large locals touch each page in order, so they cannot jump over the guard page after it.
+- Each function that calls another first confirms that there is stack left, of 64 MB. In recursive Fibonacci, made only of calls, this costs about 25% of the time. Functions with large locals touch each page in order, so they cannot jump over the guard page after it.
 - The temporary folder of `kariri run` is new, and only the user can open it.
 
 ## Done when

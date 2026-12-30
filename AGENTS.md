@@ -16,6 +16,7 @@ To write a program in Kariri instead of changing the compiler, read [docs/guide.
 | Command | Use |
 | --- | --- |
 | `cargo run -- check examples/tickets.kri` | Try the compiler |
+| `cargo run -- run examples/primes.kri` | Compile and run a program |
 | `cargo test --test syntax <name>` | Run one test while you work |
 | `scripts/check.sh` | Format, lints, documentation and tests |
 | `scripts/check.sh all` | The above, plus coverage and dependencies |
@@ -24,6 +25,7 @@ To write a program in Kariri instead of changing the compiler, read [docs/guide.
 
 - `src/`: the compiler. [How the front end works](docs/development/front-end.md).
 - `tests/syntax.rs` and `tests/types.rs`: the language seen from outside. `tests/project.rs`: the repository's own rules.
+- `runtime/`: what goes inside every compiled program, and the only place with `unsafe`. [How a program runs](docs/development/running.md).
 - `examples/`: programs that must always be accepted.
 - `evals/`: tasks that measure how well AI models write Kariri.
 - `docs/`: [index](docs/README.md). `specs/`: how each feature must behave.

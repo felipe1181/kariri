@@ -83,6 +83,7 @@ impl Verifier<'_> {
     fn operation(&self, operation: &Operation) -> Result<Option<Type>> {
         match operation {
             Operation::Use(value) => self.operand(*value).map(Some),
+            Operation::Print(value) => self.operand(*value).map(|_| None),
             Operation::Unary(operator, value) => {
                 let ty = self.operand(*value)?;
                 let is_right = (ty == Type::Bool) == (*operator == UnaryOperator::Not);
@@ -270,7 +271,9 @@ impl Usage {
         let mut usage = Self::default();
         for instruction in &block.instructions {
             match &instruction.operation {
-                Operation::Use(value) | Operation::Unary(_, value) => usage.read(*value),
+                Operation::Use(value) | Operation::Print(value) | Operation::Unary(_, value) => {
+                    usage.read(*value);
+                }
                 Operation::Binary(_, left, right) => {
                     usage.read(*left);
                     usage.read(*right);
@@ -308,7 +311,7 @@ fn can_stop(operation: &Operation, result: Option<Type>) -> bool {
     let is_arithmetic = match operation {
         Operation::Unary(operator, _) => *operator == UnaryOperator::Negate,
         Operation::Binary(operator, ..) => operator.is_arithmetic(),
-        Operation::Use(_) | Operation::Call { .. } => false,
+        Operation::Use(_) | Operation::Print(_) | Operation::Call { .. } => false,
     };
     is_arithmetic && result == Some(Type::Int)
 }

@@ -30,7 +30,7 @@ These two tracks rarely touch the same files:
 | Language | Intermediate representation, code generation | `src/check/` and new compiler modules |
 | Tools and quality | Formatter, JSON output, guide, fuzzing, benchmarks, CI | `src/main.rs`, `src/format/`, `fuzz/`, `.github/` |
 
-**A good start today:** one person takes 2.3, which opens the way to the first binary. The other takes 1.10, which is small and shows how the front end works, and then 1.7 and 1.9.
+**A good start today:** one person takes 2.4, which brings text, records and lists to programs that run. The other takes 1.10, which is small and shows how the front end works, and then 1.7 and 1.9.
 
 ## Stage 1. Tested syntax
 
@@ -82,7 +82,7 @@ Activities in green are done.
 | --- | --- | --- | --- | --- | --- | --- |
 | 2.1 | Design of the intermediate representation | M | 1.4 | Done | felipe1181 | [0012](../specs/0012-intermediate-representation.md) |
 | 2.2 | Lower functions, numbers, `if` and loops | M | 2.16 | Done | felipe1181 | [0012](../specs/0012-intermediate-representation.md) |
-| 2.3 | LLVM text, the runtime and `kariri run`, with `print` | L | 2.17, 2.21 | Free | | [0005](../specs/0005-native-binary.md) |
+| 2.3 | LLVM text, the runtime and `kariri run`, with `print` | L | 2.17, 2.21 | Done | felipe1181 | [0005](../specs/0005-native-binary.md) |
 | 2.4 | Text, records and lists, with verified access | L | 2.3 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.5 | Variants, `match`, `T?`, `T!` and `?` | M | 2.4 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.6 | Ownership: stack, reference counting and removal of copies | L | 2.4 | Free | | [0005](../specs/0005-native-binary.md) |
@@ -117,7 +117,7 @@ flowchart LR
   b19 --> b9
 
   classDef done fill:#d9f2e3,stroke:#2f855a,color:#1a202c
-  class b1,b2,b16,b17,b21 done
+  class b1,b2,b3,b16,b17,b21 done
 ```
 
 ## Stage 3. Service

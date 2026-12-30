@@ -58,6 +58,36 @@ fn report(items: &[Item], broken: &Broken) -> Diagnostic {
     .with_help(REPORT)
 }
 
+/// Confirms that the program has a function `main` where it can start.
+pub fn check_main(items: &[Item]) -> Result<()> {
+    let functions = items.iter().filter_map(|item| match &item.kind {
+        ItemKind::Function(function) => Some((item.position, function)),
+        _ => None,
+    });
+    let mut named_main = functions.filter(|(_, function)| function.name == "main");
+    let Some((position, main)) = named_main.next() else {
+        let start = Position { line: 1, column: 1 };
+        return Err(Diagnostic::new(start, "this file has no main function")
+            .with_help("add `fn main() { ... }`"));
+    };
+    let gives_nothing = main.result.as_ref().is_none_or(gives_unit);
+    if main.params.is_empty() && gives_nothing {
+        return Ok(());
+    }
+    Err(Diagnostic::new(
+        position,
+        "main takes nothing and returns nothing or Unit!",
+    ))
+}
+
+fn gives_unit(ty: &ast::Type) -> bool {
+    match ty {
+        ast::Type::Fallible(ty) => gives_unit(ty),
+        ast::Type::Named { name, .. } => name == "Unit",
+        _ => false,
+    }
+}
+
 fn lower_item(item: &Item, facts: &Facts, room: &Cell<usize>) -> Result<Vec<Function>> {
     let what = match &item.kind {
         ItemKind::Function(function) => {

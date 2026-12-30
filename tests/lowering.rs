@@ -300,7 +300,7 @@ fn what_cannot_run_yet_says_so() {
         ("actor A { var n = 0 }", "`actor` cannot run yet"),
         ("ai a() -> Int { \"x\" }", "`ai` cannot run yet"),
         ("api /a public { }", "`api` cannot run yet"),
-        ("fn f() { print(1) }", "1:10: `print` cannot run yet"),
+        ("fn f() { max(1, 2) }", "1:10: `max` cannot run yet"),
         ("fn f(t: Str) { }", "a value of type Str cannot run yet"),
         (
             "fn f() -> Int! { 1 }",
@@ -333,7 +333,7 @@ fn types_and_tests_give_no_code() {
 
 #[test]
 fn each_declaration_reports_its_own_error() {
-    let error = try_lower("fn a() { print(1) }\nfn b() { print(2) }").unwrap_err();
+    let error = try_lower("fn a() { max(1, 2) }\nfn b() { min(1, 2) }").unwrap_err();
     assert_eq!(error.matches("cannot run yet").count(), 2, "{error}");
 }
 

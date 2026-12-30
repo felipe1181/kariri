@@ -62,6 +62,7 @@ impl Display for Operation {
             Self::Use(value) => write!(f, "{value}"),
             Self::Unary(operator, value) => write!(f, "{operator} {value}"),
             Self::Binary(operator, left, right) => write!(f, "{operator} {left}, {right}"),
+            Self::Print(value) => write!(f, "print {value}"),
             Self::Call { function, args } => {
                 let args: Vec<String> = args.iter().map(ToString::to_string).collect();
                 write!(f, "call {function}({})", args.join(", "))

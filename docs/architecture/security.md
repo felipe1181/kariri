@@ -35,6 +35,8 @@ flowchart LR
 
 Today only the first path exists: a hostile source file cannot crash the compiler. Code nested more than 64 levels deep, or with more than 128 operators or calls hanging from each other, is refused, and [tests](../../tests/syntax.rs) damage every example at every character.
 
+`kariri run` writes the program in a new folder that only the user can open, and calls `clang` without a shell. The name of the file is written in the program byte by byte, so it cannot become code.
+
 ## Failures the language rules out
 
 `kariri check` already refuses an absence, a failure or a mixed type that was not handled. The other guarantees depend on the code generator and the runtime, and are planned.

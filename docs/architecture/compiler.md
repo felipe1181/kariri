@@ -17,7 +17,7 @@ flowchart TB
   types --> tools["context, fix, cost"]
 
   classDef planned stroke-dasharray: 5 4
-  class llvm,wasm,binary,tools planned
+  class wasm,tools planned
 ```
 
 | Step | What it does | Status |
@@ -25,14 +25,14 @@ flowchart TB
 | Lexer | Splits the text into tokens and tracks brackets, so that a line break inside `( )` is ignored | Works |
 | Parser | Builds the syntax tree and stops at the first error | Works |
 | Type checker | Resolves names, infers types and requires absences and failures to be handled. Each declaration reports its first error | Works |
-| Intermediate representation | Writes every decision about meaning once, so that every step after it agrees. Later steps on it remove copies, choose stack or arena, and turn waiting tasks into state machines. See its [spec](../../specs/0012-intermediate-representation.md) | Works for functions, `Int`, `Float`, `Bool`, `if` and loops. No command uses it yet |
-| LLVM | The compiler writes LLVM text, and `clang` turns it into machine code for arm64 and x86-64 | Planned |
+| Intermediate representation | Writes every decision about meaning once, so that every step after it agrees. Later steps on it remove copies, choose stack or arena, and turn waiting tasks into state machines. See its [spec](../../specs/0012-intermediate-representation.md) | Works for functions, `Int`, `Float`, `Bool`, `if` and loops. `kariri run` uses it |
+| LLVM | The compiler writes LLVM text, and `clang` turns it into machine code. The runtime goes inside each program | Works for `kariri run` with what the step above covers |
 
 `kariri run` and `kariri build` use the same path, with fewer or more optimizations. The reasons for using only LLVM are in [decision 11](../decisions.md#11-only-llvm-through-its-text-format-and-clang).
 
 ## Modules today
 
-An arrow means "uses". The front end has no dependencies outside the standard library.
+An arrow means "uses". The compiler has no dependencies outside the standard library. The runtime, in [`runtime/`](../../runtime/src/lib.rs), is a crate of its own that `build.rs` compiles and the command carries.
 
 ```mermaid
 flowchart LR
@@ -41,6 +41,11 @@ flowchart LR
   lower["lower/<br/>tree to IR"] --> check
   lower --> ir["ir/<br/>intermediate representation"]
   lower --> ast
+  main --> lower
+  main --> llvm["llvm/<br/>IR to LLVM text"]
+  main --> clang["clang.rs<br/>arguments of clang"]
+  llvm --> ir
+  llvm --> diagnostic
   ir --> diagnostic
   check --> ast
   check --> token
