@@ -103,7 +103,7 @@ b4:
 
 ### Verification
 
-21. Before a back end receives the IR, a verifier confirms that every block named exists, that every local has a value on all paths before it is read, and that the types of each instruction agree.
+21. Before a back end receives the IR, a verifier confirms that every block named exists, that every local has a value on all paths before it is read, that the types of each instruction agree, and that each one that can stop has a position.
 
 ## Errors
 
@@ -120,7 +120,7 @@ b4:
 ## Done when
 
 - [x] Tests compare the IR of functions, numbers, `if` and loops with the expected text.
-- [ ] A test for each rule of the verifier shows broken IR being refused.
+- [x] A test for each rule of the verifier shows broken IR being refused.
 - [x] Every program in `examples/` and every damaged copy the checker accepts gives IR or an error, and never a crash.
 - [x] Two runs over the same source give the same text.
 

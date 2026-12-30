@@ -30,7 +30,7 @@ These two tracks rarely touch the same files:
 | Language | Intermediate representation, code generation | `src/check/` and new compiler modules |
 | Tools and quality | Formatter, JSON output, guide, fuzzing, benchmarks, CI | `src/main.rs`, `src/format/`, `fuzz/`, `.github/` |
 
-**A good start today:** one person takes 2.21 and then 2.3, which open the way to the first binary. The other takes 1.10, which is small and shows how the front end works, and then 1.7 and 1.9.
+**A good start today:** one person takes 2.17 and then 2.3, which open the way to the first binary. The other takes 1.10, which is small and shows how the front end works, and then 1.7 and 1.9.
 
 ## Stage 1. Tested syntax
 
@@ -100,7 +100,7 @@ Activities in green are done.
 | 2.18 | Maps | M | 2.5 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.19 | Members of lists, maps and text, such as `map`, `sort` and `split` | L | 2.18 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.20 | `Money`, `Duration` and `Time` | M | 2.3 | Free | | [0005](../specs/0005-native-binary.md) |
-| 2.21 | Verify the intermediate representation before a back end receives it | S | 2.2 | Free | | [0012](../specs/0012-intermediate-representation.md) |
+| 2.21 | Verify the intermediate representation before a back end receives it | S | 2.2 | Done | felipe1181 | [0012](../specs/0012-intermediate-representation.md) |
 
 The way to the first program that runs:
 
@@ -117,7 +117,7 @@ flowchart LR
   b19 --> b9
 
   classDef done fill:#d9f2e3,stroke:#2f855a,color:#1a202c
-  class b1,b2,b16 done
+  class b1,b2,b16,b21 done
 ```
 
 ## Stage 3. Service

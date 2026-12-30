@@ -11,7 +11,7 @@ use crate::ast::{self, ExprId, Item, ItemKind};
 use crate::check::ty::Ty;
 use crate::check::Facts;
 use crate::diagnostic::{Diagnostic, Position, Result};
-use crate::ir::{Function, LocalId, Operand, Program, Type};
+use crate::ir::{verify, Broken, Function, LocalId, Operand, Program, Type};
 use builder::{Builder, Label};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,6 +19,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Locals, instructions and arguments that one program can have. A short call
 /// can stand for many default values, so the size of the source is no limit.
 const MAX_SIZE: usize = 1_000_000;
+
+const REPORT: &str = "report it at https://github.com/felipe1181/kariri/issues";
 
 /// Gives the program, or the first error of each declaration.
 pub fn lower(items: &[Item], facts: &Facts) -> std::result::Result<Program, Vec<Diagnostic>> {
@@ -31,11 +33,29 @@ pub fn lower(items: &[Item], facts: &Facts) -> std::result::Result<Program, Vec<
             Err(error) => errors.push(error),
         }
     }
-    if errors.is_empty() {
-        Ok(Program { functions })
-    } else {
-        Err(errors)
+    if !errors.is_empty() {
+        return Err(errors);
     }
+    let program = Program { functions };
+    match verify(&program) {
+        Ok(()) => Ok(program),
+        Err(broken) => Err(vec![report(items, &broken)]),
+    }
+}
+
+/// Shows a mistake of the compiler at the function where it is.
+fn report(items: &[Item], broken: &Broken) -> Diagnostic {
+    let Broken { function, reason } = broken;
+    let source_name = function.split('.').next().unwrap_or(function);
+    let item = items.iter().find(
+        |item| matches!(&item.kind, ItemKind::Function(function) if function.name == source_name),
+    );
+    let position = item.map_or(Position { line: 1, column: 1 }, |item| item.position);
+    Diagnostic::new(
+        position,
+        format!("the compiler made a mistake in the function {function}: {reason}"),
+    )
+    .with_help(REPORT)
 }
 
 fn lower_item(item: &Item, facts: &Facts, room: &Cell<usize>) -> Result<Vec<Function>> {
@@ -223,6 +243,26 @@ fn cannot_run_yet(position: Position, what: &str) -> Diagnostic {
 
 /// Something the checker should have ruled out.
 fn mistake(position: Position, what: &str) -> Diagnostic {
-    Diagnostic::new(position, format!("the compiler made a mistake: {what}"))
-        .with_help("report it at https://github.com/felipe1181/kariri/issues")
+    Diagnostic::new(position, format!("the compiler made a mistake: {what}")).with_help(REPORT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No source reaches this error, because it would be a mistake of ours.
+    #[test]
+    fn a_broken_function_is_shown_where_it_is() {
+        let items = crate::parser::parse("fn a() { }\nfn b(n: Int = 1) { }").unwrap();
+        let broken = Broken {
+            function: "b.n".to_string(),
+            reason: "it has no blocks".to_string(),
+        };
+        let error = report(&items, &broken);
+        assert_eq!(error.position.line, 2);
+        assert_eq!(
+            error.message,
+            "the compiler made a mistake in the function b.n: it has no blocks"
+        );
+    }
 }

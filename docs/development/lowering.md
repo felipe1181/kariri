@@ -6,6 +6,7 @@ This page is for people who change the step that turns the checked tree into the
 | --- | --- |
 | [`src/ir/mod.rs`](../../src/ir/mod.rs) | What the IR is made of |
 | [`src/ir/text.rs`](../../src/ir/text.rs) | The IR as text, which the tests compare |
+| [`src/ir/verify.rs`](../../src/ir/verify.rs) | Refuses IR that makes no sense, before a back end can receive it |
 | [`src/lower/mod.rs`](../../src/lower/mod.rs) | Declarations, variables and the errors |
 | [`src/lower/statements.rs`](../../src/lower/statements.rs), [`expressions.rs`](../../src/lower/expressions.rs) | The rules for each part of the tree |
 | [`src/lower/builder.rs`](../../src/lower/builder.rs) | Writes the blocks of one function |

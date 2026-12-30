@@ -90,15 +90,7 @@ impl<'a> Builder<'a> {
         let Some((label, instructions)) = self.open.take() else {
             return;
         };
-        match ending {
-            Ending::Goto(next) => {
-                self.reached.insert(next);
-            }
-            Ending::If {
-                then, otherwise, ..
-            } => self.reached.extend([then, otherwise]),
-            Ending::Return(_) => {}
-        }
+        self.reached.extend(ending.destinations());
         let block = Block {
             instructions,
             ending,

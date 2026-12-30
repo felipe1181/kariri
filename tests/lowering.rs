@@ -347,6 +347,20 @@ fn a_program_has_a_largest_size() {
     assert!(error.contains("the program is too large"), "{error}");
 }
 
+/// As deep and as long as the parser allows.
+#[test]
+fn the_tallest_program_does_not_exhaust_the_stack() {
+    let sum = vec!["a"; 120].join(" + ");
+    let source = format!(
+        "fn f(a: Int, b: Bool) -> Int {{\nvar x = {sum}\n{}x = {}a{}{}\nx }}",
+        "if b { ".repeat(20),
+        "-(".repeat(10),
+        ")".repeat(10),
+        " }".repeat(20)
+    );
+    assert!(try_lower(&source).is_ok());
+}
+
 /// Damages correct programs and lowers what the checker still accepts.
 #[test]
 fn damaged_programs_never_crash() {

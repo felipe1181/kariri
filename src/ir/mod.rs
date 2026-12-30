@@ -4,8 +4,10 @@
 //! It is described in `specs/0012-intermediate-representation.md`.
 
 mod text;
+mod verify;
 
 use crate::diagnostic::Position;
+pub use verify::{verify, Broken};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
@@ -110,6 +112,10 @@ impl BinaryOperator {
             Self::Add | Self::Subtract | Self::Multiply | Self::Divide | Self::Remainder
         )
     }
+
+    pub fn is_equality(self) -> bool {
+        matches!(self, Self::Equal | Self::NotEqual)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -129,4 +135,17 @@ pub enum Ending {
         otherwise: BlockId,
     },
     Return(Option<Operand>),
+}
+
+impl Ending {
+    /// The blocks that can come next.
+    pub fn destinations(&self) -> Vec<BlockId> {
+        match self {
+            Self::Goto(next) => vec![*next],
+            Self::If {
+                then, otherwise, ..
+            } => vec![*then, *otherwise],
+            Self::Return(_) => Vec::new(),
+        }
+    }
 }
