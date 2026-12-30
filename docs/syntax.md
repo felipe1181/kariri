@@ -1,6 +1,6 @@
 # Kariri syntax
 
-This is the grammar that `kariri check` accepts today. It is a proposal under test and can still change. The programs in [`examples`](../examples) all follow it.
+This is the grammar that `kariri check` accepts today. For a quick start, read the [guide](guide.md). The grammar is a proposal under test and can still change. The programs in [`examples`](../examples) all follow it.
 
 ## Lexical rules
 
@@ -54,13 +54,14 @@ base = Name [ "(" integer ".." integer ")" ]
 block     = "{" { statement newline } "}" ;
 statement = ( "let" | "var" ) binding
           | target ( "=" | "+=" | "-=" | "*=" | "/=" ) expr
-          | "for" name "in" expr block
+          | "for" names "in" expr block
           | "while" expr block
           | "return" [ expr ]
           | "assert" expr
           | "mock" name "=>" expr
           | expr ;
-binding   = name [ ":" type ] "=" expr ;
+binding   = names [ ":" type ] "=" expr ;
+names     = name | "(" name { "," name } ")" ;
 ```
 
 ## Expressions
@@ -91,8 +92,8 @@ After `=>`, a brace opens a block. To return a map, write it in parentheses.
 
 ## Limits
 
-Code nested more than 64 levels deep, or with more than 256 operators or calls in a row, is refused. This keeps a hostile file from exhausting the compiler's memory.
+Code nested more than 64 levels deep, or with more than 128 operators or calls hanging from each other, is refused. This keeps a hostile file from exhausting the compiler's memory.
 
 ## Not here yet
 
-`raw`, `struct` and `extern "C"` are planned and not parsed yet. `kariri check` looks only at syntax: names and types are not verified.
+`raw`, `struct` and `extern "C"` are planned and not parsed yet. Limits such as `Str(1..200)` are verified as types, but not against values written in the code.

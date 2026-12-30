@@ -1,3 +1,12 @@
+table Order {
+  id: Id
+  email: Email
+  item: Str
+  total: Money
+  refunded: Bool = false
+  created: Time = now()
+}
+
 ai support(question: Str) -> Str {
   model: fast
   tools: [Order.find, refund]
@@ -5,12 +14,19 @@ ai support(question: Str) -> Str {
   "Answer the customer using only the order data."
 }
 
-queue notify(t: Ticket) retry 5 {
-  mail.send(to: t.email, subject: "Ticket received", body: t.text)?
+fn refund(id: Id) -> Order! {
+  let order = Order.find(id)?
+  if order.refunded { fail("already refunded", status: 409) }
+  notify(order.email, "Refund of " + order.total.to_str())?
+  order.update(refunded: true)
+}
+
+queue notify(to: Email, text: Str) retry 5 {
+  mail.send(to, subject: "Your order", body: text)
 }
 
 cron "0 3 * * *" {
-  Ticket.where(t => t.created < now() - 90d).delete()?
+  Order.where(o => o.created < now() - 90d).delete()?
 }
 
 actor Room {
@@ -20,10 +36,4 @@ actor Room {
     members[id] = name
     members.len
   }
-}
-
-test "urgent ticket goes first" {
-  mock triage => high
-  let t = post /tickets(email: "a@b.com", text: "site is down")?
-  assert t.priority == high
 }

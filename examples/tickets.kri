@@ -28,3 +28,9 @@ api /tickets public {
     Ticket.find(id)
   }
 }
+
+test "urgent ticket goes first" {
+  mock triage => high
+  let t = post /tickets(email: "a@b.com", text: "site is down")?
+  assert t.priority == high
+}

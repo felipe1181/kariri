@@ -16,11 +16,16 @@ use crate::token::{Keyword, Symbol, Token, TokenKind};
 /// exhaust the stack.
 const MAX_DEPTH: usize = 64;
 
+/// Most operators and calls that can hang from each other. Like `MAX_DEPTH`,
+/// it bounds the height of the tree.
+const MAX_LINKS: usize = 128;
+
 pub fn parse(source: &str) -> Result<Vec<Item>> {
     let mut parser = Parser {
         tokens: tokenize(source)?,
         next: 0,
         depth: 0,
+        links: 0,
     };
     parser.program()
 }
@@ -29,6 +34,8 @@ struct Parser {
     tokens: Vec<Token>,
     next: usize,
     depth: usize,
+    /// Operators and calls between the current token and the declaration.
+    links: usize,
 }
 
 impl Parser {
@@ -144,6 +151,29 @@ impl Parser {
         result
     }
 
+    /// Counts one more operator or call on the current branch of the tree.
+    fn link(&mut self) -> Result<()> {
+        if self.links == MAX_LINKS {
+            return Err(Diagnostic::new(self.position(), "expression is too long")
+                .with_help("split it into variables"));
+        }
+        self.links += 1;
+        Ok(())
+    }
+
+    /// Reads one of several siblings. They do not hang from each other, so
+    /// each starts from `start` and only the tallest one counts.
+    fn sibling<T>(
+        &mut self,
+        start: usize,
+        rule: &mut impl FnMut(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        let tallest = std::mem::replace(&mut self.links, start);
+        let part = rule(self)?;
+        self.links = self.links.max(tallest);
+        Ok(part)
+    }
+
     /// Reads `rule, rule, ...` up to the closing symbol. A last comma is fine.
     fn comma_separated<T>(
         &mut self,
@@ -151,9 +181,10 @@ impl Parser {
         mut rule: impl FnMut(&mut Self) -> Result<T>,
     ) -> Result<Vec<T>> {
         let mut parts = Vec::new();
+        let start = self.links;
         self.skip_newlines();
         while !self.eat(close) {
-            parts.push(rule(self)?);
+            parts.push(self.sibling(start, &mut rule)?);
             self.skip_newlines();
             if !self.eat(Symbol::Comma) && !self.at(close) {
                 return Err(self.unexpected(&format!("`,` or `{}`", close.text())));
@@ -167,9 +198,10 @@ impl Parser {
     fn lines<T>(&mut self, mut rule: impl FnMut(&mut Self) -> Result<T>) -> Result<Vec<T>> {
         self.expect(Symbol::OpenBrace)?;
         let mut parts = Vec::new();
+        let start = self.links;
         self.skip_newlines();
         while !self.eat(Symbol::CloseBrace) {
-            parts.push(rule(self)?);
+            parts.push(self.sibling(start, &mut rule)?);
             self.end_of_line()?;
         }
         Ok(parts)
@@ -182,6 +214,14 @@ impl Parser {
         }
         self.skip_newlines();
         Ok(())
+    }
+
+    /// Reads one name, or `(a, b)` to take a tuple apart.
+    fn names(&mut self) -> Result<Vec<String>> {
+        if self.eat(Symbol::OpenParen) {
+            return self.comma_separated(Symbol::CloseParen, |p| p.expect_name("a variable name"));
+        }
+        Ok(vec![self.expect_name("a variable name")?])
     }
 
     /// Reads a route path, such as `/tickets/:id`.

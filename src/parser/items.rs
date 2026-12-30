@@ -15,6 +15,7 @@ impl Parser {
         while *self.peek() != TokenKind::End {
             let position = self.position();
             let kind = self.item()?;
+            self.links = 0;
             items.push(Item { position, kind });
             self.end_of_line()?;
         }

@@ -1,0 +1,337 @@
+//! Checks expressions and works out their types.
+
+use super::mismatch::{mismatch, unwrapping};
+use super::ty::Ty;
+use super::{Checker, Want};
+use crate::ast::{Argument, Block, Expr, ExprKind, Path};
+use crate::diagnostic::{Diagnostic, Position, Result};
+use crate::token::{Keyword, Symbol};
+
+/// A type, and whether a `?.` before it can skip the rest of the chain.
+type Link = (Ty, bool);
+
+impl Checker<'_> {
+    /// Checks a value that must have the given type.
+    pub(super) fn expect(&mut self, expr: &Expr, ty: &Ty) -> Result<Ty> {
+        let found = self.value(expr, Some(ty))?;
+        if found.fits(ty) {
+            return Ok(found);
+        }
+        Err(mismatch(expr.position, ty, &found))
+    }
+
+    /// Checks a value. The wanted type is a hint for literals and variants.
+    pub(super) fn value(&mut self, expr: &Expr, want: Option<&Ty>) -> Result<Ty> {
+        self.expression(expr, Want::Value(want))
+    }
+
+    pub(super) fn expression(&mut self, expr: &Expr, want: Want) -> Result<Ty> {
+        match self.link(expr, want)? {
+            (ty, true) => Ok(Ty::optional(ty)),
+            (ty, false) => Ok(ty),
+        }
+    }
+
+    /// Checks one step of a chain such as `a?.b.c()`.
+    fn link(&mut self, expr: &Expr, want: Want) -> Result<Link> {
+        let position = expr.position;
+        let hint = match want {
+            Want::Value(hint) => hint,
+            Want::Nothing => None,
+        };
+        match &expr.kind {
+            ExprKind::Field { value, name, safe } => {
+                let (owner, skips) = self.receiver(value, *safe)?;
+                Ok((self.field(position, &owner, name)?, skips))
+            }
+            ExprKind::Call { callee, args } => match &callee.kind {
+                ExprKind::Name(name) => Ok((self.call_name(position, name, args, hint)?, false)),
+                ExprKind::Field { value, name, safe } => {
+                    let (owner, skips) = self.receiver(value, *safe)?;
+                    let ty = self.call_method(value, &owner, name, args, hint)?;
+                    Ok((ty, skips))
+                }
+                _ => Err(Diagnostic::new(position, "this is not a function")),
+            },
+            ExprKind::Index { value, index } => {
+                let (owner, skips) = self.link(value, Want::Value(None))?;
+                Ok((self.index(position, &owner, index)?, skips))
+            }
+            ExprKind::Try(value) => {
+                let hint = hint.map(|ty| Ty::fallible(ty.clone()));
+                let (ty, skips) = self.link(value, Want::Value(hint.as_ref()))?;
+                Ok((self.hand_over(position, ty)?, skips))
+            }
+            _ => Ok((self.whole(expr, want, hint)?, false)),
+        }
+    }
+
+    /// Checks what comes before a dot.
+    fn receiver(&mut self, value: &Expr, safe: bool) -> Result<Link> {
+        let (ty, skips) = self.link(value, Want::Value(None))?;
+        match ty {
+            _ if !safe => Ok((ty, skips)),
+            Ty::Optional(inner) => Ok((*inner, true)),
+            Ty::Fallible(_) | Ty::Query(_) => Ok((self.hand_over(value.position, ty)?, skips)),
+            _ => Err(Diagnostic::new(
+                value.position,
+                format!("{ty} is always present: use `.` instead of `?.`"),
+            )),
+        }
+    }
+
+    /// Takes the value out of `T!`, as `?` does.
+    fn hand_over(&mut self, position: Position, ty: Ty) -> Result<Ty> {
+        let value = match ty {
+            Ty::Fallible(value) => *value,
+            Ty::Query(table) => Ty::list(Ty::Named(table)),
+            Ty::Optional(_) => {
+                return Err(
+                    Diagnostic::new(position, "`?` is for failures, and this is absent")
+                        .with_help("use `.or(value)`, or `.or_fail(\"message\")?` to make it fail"),
+                )
+            }
+            _ => {
+                return Err(Diagnostic::new(
+                    position,
+                    format!("`?` is not needed: {ty} cannot fail"),
+                ))
+            }
+        };
+        self.require_can_fail(position)?;
+        Ok(value)
+    }
+
+    pub(super) fn require_can_fail(&self, position: Position) -> Result<()> {
+        if self.can_fail {
+            return Ok(());
+        }
+        Err(
+            Diagnostic::new(position, "the failure has nowhere to go from here")
+                .with_help("add `!` to the result of the function, as in `-> Int!`"),
+        )
+    }
+
+    /// Checks an expression that is not a step of a chain.
+    fn whole(&mut self, expr: &Expr, want: Want, hint: Option<&Ty>) -> Result<Ty> {
+        let position = expr.position;
+        match &expr.kind {
+            ExprKind::Name(name) => self.name(position, name, hint),
+            ExprKind::List(items) => self.list(items, hint),
+            ExprKind::Map(entries) => self.map(position, entries, hint),
+            ExprKind::Tuple(items) => self.tuple(items, hint),
+            ExprKind::Unary { operator, value } => self.unary(*operator, value, hint),
+            ExprKind::Is { .. }
+            | ExprKind::Binary {
+                operator: Symbol::And,
+                ..
+            } => {
+                self.scopes.open();
+                self.condition(expr)?;
+                self.scopes.close();
+                Ok(Ty::Bool)
+            }
+            ExprKind::Binary {
+                operator,
+                left,
+                right,
+            } => self.binary(left, *operator, right),
+            ExprKind::Lambda { .. } => Err(Diagnostic::new(
+                position,
+                "a function written with `=>` is not a value",
+            )
+            .with_help("pass it to a method, as in `list.map(x => x + 1)`")),
+            ExprKind::Block(block) => self.block(block, want),
+            ExprKind::If {
+                condition,
+                then,
+                otherwise,
+            } => self.if_value(condition, then, otherwise.as_deref(), want),
+            ExprKind::Match { value, arms } => self.match_value(value, arms, want),
+            ExprKind::Request { method, path, args } => self.request(position, *method, path, args),
+            _ => literal(expr, hint),
+        }
+    }
+
+    fn list(&mut self, items: &[Expr], hint: Option<&Ty>) -> Result<Ty> {
+        let hint = match hint.map(Ty::core) {
+            Some(Ty::List(item)) => Some(Ty::clone(item)),
+            _ => None,
+        };
+        let mut result = Ty::Never;
+        for item in items {
+            result = self.element(item, result, hint.as_ref())?;
+        }
+        Ok(Ty::list(result))
+    }
+
+    fn map(
+        &mut self,
+        position: Position,
+        entries: &[(Expr, Expr)],
+        hint: Option<&Ty>,
+    ) -> Result<Ty> {
+        let (key_hint, value_hint) = match hint.map(Ty::core) {
+            Some(Ty::Map(key, value)) => (Some(Ty::clone(key)), Some(Ty::clone(value))),
+            _ => (None, None),
+        };
+        let mut key_type = Ty::Never;
+        let mut value_type = Ty::Never;
+        for (key, value) in entries {
+            key_type = self.element(key, key_type, key_hint.as_ref())?;
+            value_type = self.element(value, value_type, value_hint.as_ref())?;
+        }
+        if !entries.is_empty() && !self.symbols.can_be_key(&key_type) {
+            let message = format!("{key_type} cannot be the key of a map");
+            return Err(Diagnostic::new(position, message));
+        }
+        Ok(Ty::Map(Box::new(key_type), Box::new(value_type)))
+    }
+
+    /// Checks one more element of a list or map, given the type of the others.
+    fn element(&mut self, expr: &Expr, others: Ty, hint: Option<&Ty>) -> Result<Ty> {
+        let ty = match hint {
+            Some(hint) => self.expect(expr, hint)?,
+            None => self.value(expr, Some(&others))?,
+        };
+        self.join(expr.position, others, ty)
+    }
+
+    /// Tuples hold no other tuple, or their types could double at each step.
+    fn tuple(&mut self, items: &[Expr], hint: Option<&Ty>) -> Result<Ty> {
+        let hints = match hint.map(Ty::core) {
+            Some(Ty::Tuple(hints)) => hints.as_slice(),
+            _ => &[],
+        };
+        let mut types = Vec::new();
+        for (at, item) in items.iter().enumerate() {
+            let ty = self.value(item, hints.get(at))?;
+            if ty.holds_tuple() {
+                return Err(
+                    Diagnostic::new(item.position, "a tuple cannot hold another")
+                        .with_help("declare a record: `type Name = { a: Int, b: Str }`"),
+                );
+            }
+            types.push(ty);
+        }
+        Ok(Ty::Tuple(types))
+    }
+
+    fn if_value(
+        &mut self,
+        condition: &Expr,
+        then: &Block,
+        otherwise: Option<&Expr>,
+        want: Want,
+    ) -> Result<Ty> {
+        self.scopes.open();
+        self.condition(condition)?;
+        let want = if otherwise.is_none() {
+            Want::Nothing
+        } else {
+            want
+        };
+        let result = self.block(then, want)?;
+        self.scopes.close();
+        match otherwise {
+            None => Ok(Ty::Unit),
+            Some(otherwise) => {
+                let other = self.branch(otherwise, want)?;
+                self.join(otherwise.position, result, other)
+            }
+        }
+    }
+
+    /// Checks one of the possible results of `if` or `match`.
+    pub(super) fn branch(&mut self, body: &Expr, want: Want) -> Result<Ty> {
+        match want {
+            Want::Nothing => self.discard(body),
+            Want::Value(Some(ty)) => self.expect(body, ty),
+            Want::Value(None) => self.value(body, None),
+        }
+    }
+
+    pub(super) fn join(&self, position: Position, first: Ty, second: Ty) -> Result<Ty> {
+        let error = mismatch(position, &first, &second);
+        first.join(second).ok_or(error)
+    }
+
+    pub(super) fn index(&mut self, position: Position, owner: &Ty, index: &Expr) -> Result<Ty> {
+        match owner {
+            Ty::List(item) => {
+                self.expect(index, &Ty::Int)?;
+                Ok(Ty::clone(item))
+            }
+            Ty::Map(key, value) => {
+                self.expect(index, key)?;
+                Ok(Ty::optional(Ty::clone(value)))
+            }
+            Ty::Str => {
+                self.expect(index, &Ty::Int)?;
+                Ok(Ty::Str)
+            }
+            _ => {
+                let error = Diagnostic::new(position, format!("{owner} has no items"));
+                Err(match unwrapping(owner) {
+                    Some(help) => error.with_help(help),
+                    None => error,
+                })
+            }
+        }
+    }
+
+    fn request(
+        &mut self,
+        position: Position,
+        method: Keyword,
+        path: &Path,
+        args: &[Argument],
+    ) -> Result<Ty> {
+        if !self.in_test {
+            return Err(Diagnostic::new(position, "routes are called only in tests")
+                .with_help("move the code to a function and call it"));
+        }
+        let Some(endpoint) = self.symbols.endpoint(method, path) else {
+            return Err(Diagnostic::new(
+                position,
+                "no route has this method and path",
+            ));
+        };
+        let route = endpoint.route;
+        let result = self.symbols.result(route.result.as_ref(), route.position)?;
+        let signature = self.symbols.by_field(&route.params, Ty::fallible(result));
+        self.arguments(position, "the route", &signature, args)
+    }
+}
+
+fn literal(expr: &Expr, hint: Option<&Ty>) -> Result<Ty> {
+    let hint = hint.map(Ty::core);
+    let ty = match &expr.kind {
+        ExprKind::Integer(_) if hint == Some(&Ty::Float) => Ty::Float,
+        ExprKind::Integer(digits) => {
+            if digits.parse::<i64>().is_err() {
+                return Err(Diagnostic::new(
+                    expr.position,
+                    "this number does not fit in Int",
+                ));
+            }
+            Ty::Int
+        }
+        ExprKind::Text(text) if hint == Some(&Ty::Email) => {
+            if !text.contains('@') {
+                return Err(Diagnostic::new(
+                    expr.position,
+                    "this is not an email address",
+                ));
+            }
+            Ty::Email
+        }
+        ExprKind::Decimal(_) => Ty::Float,
+        ExprKind::Duration(_) => Ty::Duration,
+        ExprKind::Money(_) => Ty::Money,
+        ExprKind::Text(_) => Ty::Str,
+        ExprKind::Bool(_) => Ty::Bool,
+        _ => Ty::optional(Ty::Never),
+    };
+    Ok(ty)
+}
