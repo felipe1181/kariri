@@ -166,13 +166,23 @@ fn temporary_folder(parent: &Path) -> Result<PathBuf, String> {
         now.unwrap_or_default().as_nanos()
     );
     let folder = parent.join(name);
-    let mut builder = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder
+    private_folder()
         .create(&folder)
         .map_err(|error| format!("cannot create `{}`: {error}", folder.display()))?;
     Ok(folder)
+}
+
+#[cfg(unix)]
+fn private_folder() -> std::fs::DirBuilder {
+    let mut builder = std::fs::DirBuilder::new();
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder
+}
+
+/// On Windows, a folder gets the permissions of the one it is in.
+#[cfg(not(unix))]
+fn private_folder() -> std::fs::DirBuilder {
+    std::fs::DirBuilder::new()
 }
 
 /// Writes the program and the runtime in the folder, and gives the executable.
