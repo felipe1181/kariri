@@ -1,6 +1,6 @@
 # 0005. Native binary
 
-**Status:** Draft\
+**Status:** Approved\
 **Activities:** 2.3 to 2.9, 2.11 and 2.17 to 2.20
 
 ## Problem

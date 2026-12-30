@@ -76,7 +76,7 @@ Coding agents already use the terminal, and the description of each MCP tool als
 
 ## 10. One intermediate representation, made of blocks and locals
 
-**Proposed on 2026-12-30.**
+**Accepted on 2026-12-30.**
 
 Cranelift and LLVM must agree on what a program does. A form in which each local is assigned only once is common in compilers, but both back ends already build it by themselves, and finding the last use of a value is simpler on ordinary variables.
 
@@ -86,7 +86,7 @@ Cranelift and LLVM must agree on what a program does. A form in which each local
 
 ## 11. LLVM through its text format and `clang`
 
-**Proposed on 2026-12-30.**
+**Accepted on 2026-12-30.**
 
 Linking LLVM into the compiler means installing the exact LLVM version on every development machine and in CI, on three systems. Its text format needs no library, and `clang` also links the final binary.
 
@@ -96,7 +96,7 @@ Linking LLVM into the compiler means installing the exact LLVM version on every 
 
 ## 12. Compare speed with Rust that has the same checks
 
-**Proposed on 2026-12-30.**
+**Accepted on 2026-12-30.**
 
 Kariri stops on integer overflow, and Rust in release mode does not. We measured what that check costs, on Linux x86-64, with rustc 1.100.1 `-O`, clang 18 `-O3` and Cranelift 0.139.1. Median of 7 runs, in seconds:
 

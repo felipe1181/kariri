@@ -1,6 +1,6 @@
 # 0012. Intermediate representation
 
-**Status:** Draft\
+**Status:** Approved\
 **Activities:** 2.1, 2.2 and 2.16. Activities 2.4 to 2.6 extend it.
 
 ## Problem
