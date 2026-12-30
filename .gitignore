@@ -1,1 +1,26 @@
+# Build output
 /target
+
+# Coverage and profiling
+lcov.info
+*.profraw
+*.profdata
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Personal agent settings
+CLAUDE.local.md
+AGENTS.override.md
+.claude/settings.local.json
+
+# Editors and systems
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
