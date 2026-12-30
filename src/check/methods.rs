@@ -82,14 +82,14 @@ pub fn methods<'a>(symbols: &Symbols<'a>, ty: &Ty) -> Methods<'a> {
             ("round", Ty::Int),
             ("to_int", Ty::Int),
         ]),
-        Ty::Optional(inner) => vec![
-            plain("or", &[("value", Ty::clone(inner))], Ty::clone(inner)),
-            plain(
-                "or_fail",
-                &[("message", Ty::Str)],
-                Ty::fallible(Ty::clone(inner)),
-            ),
-        ],
+        Ty::Optional(inner) => {
+            let or_fail = Signature::of(&[("message", Ty::Str)], Ty::fallible(Ty::clone(inner)))
+                .with_optional("status", Ty::Int);
+            vec![
+                plain("or", &[("value", Ty::clone(inner))], Ty::clone(inner)),
+                ("or_fail", Method::Plain(or_fail)),
+            ]
+        }
         Ty::Fallible(inner) => vec![
             plain("or", &[("value", Ty::clone(inner))], Ty::clone(inner)),
             plain("ok", &[], Ty::optional(Ty::clone(inner))),

@@ -42,6 +42,8 @@ struct Checker<'a> {
     result: Option<Ty>,
     /// Whether `?` has somewhere to send a failure.
     can_fail: bool,
+    /// Whether `break` and `continue` have a loop to act on.
+    in_loop: bool,
     /// `mock` and calls to routes exist only in tests.
     in_test: bool,
 }
@@ -53,6 +55,7 @@ impl<'a> Checker<'a> {
             scopes: Scopes::new(),
             result: None,
             can_fail: true,
+            in_loop: false,
             in_test: false,
         }
     }

@@ -195,12 +195,14 @@ impl Checker<'_> {
         };
         let shared = method.parallel.then(|| self.scopes.start_task());
         let result = self.result.take();
+        let in_loop = std::mem::replace(&mut self.in_loop, false);
         self.scopes.open();
         self.declare_all(position, params, &method.input, false)?;
         let hint = (method.returns == Returns::Bool).then_some(&Ty::Bool);
         let found = self.expression(body, Want::Value(hint))?;
         self.scopes.close();
         self.result = result;
+        self.in_loop = in_loop;
         if let Some(shared) = shared {
             self.scopes.end_task(shared);
         }
