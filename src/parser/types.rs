@@ -101,6 +101,7 @@ impl Parser {
             name,
             ty,
             default,
+            unique: false,
         })
     }
 }

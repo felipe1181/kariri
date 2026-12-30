@@ -41,6 +41,8 @@ pub struct Field {
     pub name: String,
     pub ty: Type,
     pub default: Option<Expr>,
+    /// No two rows of the table can have the same value.
+    pub unique: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -233,6 +235,8 @@ pub enum ExprKind {
         body: Box<Expr>,
     },
     Block(Block),
+    /// Changes to the database that happen together or not at all.
+    Atomic(Block),
     If {
         condition: Box<Expr>,
         then: Block,

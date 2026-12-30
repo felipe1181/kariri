@@ -84,8 +84,14 @@ impl Parser {
 
     fn table(&mut self, _: Position) -> Result<ItemKind> {
         let name = self.expect_name("a table name")?;
-        let fields = self.lines(Self::field)?;
+        let fields = self.lines(Self::column)?;
         Ok(ItemKind::Table { name, fields })
+    }
+
+    fn column(&mut self) -> Result<Field> {
+        let mut field = self.field()?;
+        field.unique = self.eat_word("unique");
+        Ok(field)
     }
 
     pub(super) fn function(&mut self) -> Result<Function> {

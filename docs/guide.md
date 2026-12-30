@@ -11,8 +11,8 @@ type Report = { count: Int, total: Money }
 
 table User {
   id: Id                        // every table has one, given by the database
-  email: Email
-  key: Str
+  email: Email unique           // a repeated value fails with status 409
+  key: Str unique
 }
 
 table Order {
@@ -45,6 +45,14 @@ api /orders auth caller {       // or `public`; routes see the variable `caller`
     let order = Order.find(id)?
     if order.owner != caller.id { fail("not yours", status: 403) }
     order
+  }
+
+  post /:id/pay (id: Id) -> Order! {
+    atomic {                    // no other request can pay the same order
+      let order = Order.find(id)?
+      if order.status != open { fail("not open", status: 409) }
+      order.update(status: paid)
+    }
   }
 }
 
@@ -116,6 +124,7 @@ fn statuses(urls: [Str]) -> [Int]! {
 - `T?` may be absent: `x.or(value)`, `x?.field`, `if x is some(v) { ... }`, `x == none`, `x.or_fail("message", status: 404)?`. After `?.` the rest of the chain is skipped if there is nothing, so go on with a plain dot: `x?.name.len`.
 - `T!` may fail: `x?` hands the failure to the caller, whose result must have `!`. Also `x.or(value)`, `x.ok()` gives `T?`, and `match x { ok(v) => ... err(e) => e.message }`. `fail("message", status: 404)` fails.
 - Records, rows and variants are built with names: `Report(count: 1, total: 2 usd)`.
+- `atomic { ... }?` makes several reads and writes happen together or not at all. Use it when a write depends on a read. It cannot use `http`, `mail`, `ai` or actors; call a queue instead.
 - Loops: `for x in list`, `while condition`, `break`, `continue`.
 - `a..b` has `a` and not `b`. `list[-1]` is the last item. `map[key]` gives `V?`.
 - Tuples: `(1, "a")`, taken apart by `let (a, b) = pair`, `for (k, v) in map` and `(a, b) => a`.
