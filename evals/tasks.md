@@ -2,7 +2,7 @@
 
 Fifty tasks that measure how well a model writes Kariri when all it knows is the [guide](../docs/guide.md). The syntax passes if a model solves at least 40 of them in up to three attempts, seeing only the errors of `kariri check` between attempts.
 
-An answer is one `.kri` file with everything it needs. It must pass `kariri check` and contain the code below its title. [grade.py](grade.py) verifies both. Programs cannot run yet, so whether the answer does what was asked is reviewed by hand.
+An answer is one `.kri` file with everything it needs. It must pass `kariri check` and contain the code below its title. [grade.py](grade.py) verifies both. Programs cannot run yet, so whether the answer does what was asked is reviewed by hand. The outcome is in [results.md](results.md).
 
 ## Plain code
 

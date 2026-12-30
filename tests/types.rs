@@ -133,6 +133,7 @@ fn ordinary_code_is_accepted() {
         "let level: Level? = none\nprint(level == high)",
         "let s = \"a,b\".split(\",\").reverse().join(\"\").upper().trim()\nprint(s[0])",
         "return",
+        "let age = user.age.or_fail(\"no age\", status: 404)?\nprint(age)",
         "for (_, _) in names.enumerate() {\n if ns.len > 1 { break }\n else { continue }\n}",
         "double(1)",
         "var m = {1: 2}\nm.remove(1)",
