@@ -1,5 +1,5 @@
 [workspace]
-members = ["runtime"]
+members = ["runtime", "tools/crap"]
 default-members = [".", "runtime"]
 
 [package]
@@ -13,11 +13,14 @@ readme = "README.md"
 
 [dependencies]
 
-[lints.rust]
+[lints]
+workspace = true
+
+[workspace.lints.rust]
 unsafe_code = "forbid"
 warnings = "deny"
 
-[lints.clippy]
+[workspace.lints.clippy]
 allow_attributes = "deny"
 allow_attributes_without_reason = "deny"
 as_conversions = "deny"

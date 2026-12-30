@@ -1,0 +1,15 @@
+[package]
+name = "crap"
+version = "0.1.0"
+edition = "2021"
+description = "Quality gate: refuses functions that are complex and poorly tested"
+license = "MIT"
+publish = false
+
+[dependencies]
+# Reads Rust source. Only this tool uses them, never the compiler.
+proc-macro2 = { version = "1", features = ["span-locations"] }
+syn = { version = "2", features = ["full", "visit"] }
+
+[lints]
+workspace = true

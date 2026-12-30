@@ -30,8 +30,24 @@ jobs:
       - run: rustup toolchain install
       - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
-          tool: cargo-llvm-cov
+          tool: cargo-llvm-cov,jscpd@5.5.0
       - run: bash scripts/check.sh coverage
+      - run: bash scripts/check.sh duplication
+
+  mutation:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The change is compared with main.
+          fetch-depth: 0
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: cargo-mutants@27.1.0
+      - run: bash scripts/check.sh mutation
 
   dependencies:
     runs-on: ubuntu-latest

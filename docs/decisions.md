@@ -113,3 +113,16 @@ The check alone costs from nothing to 1.7×, so no compiler that keeps it can pr
 **So** the goal of 1.3× is measured against Rust with `overflow-checks = true`, and both comparisons are published.
 
 **The cost** is that a program made only of integer arithmetic can be slower than Rust as most people compile it.
+
+## 13. Risk, duplication and mutation are measured, not judged
+
+**Accepted on 2026-12-30.**
+
+Agents write much of the code, and they write it faster than people can read it. The limits follow the methods of Robert C. Martin for working with agents: test first, simple functions, and tests that are themselves tested.
+
+**So** CRAP, duplication and mutation are gates, with the limits in [Quality gates](development/quality-gates.md). They measure `main` as it is, with no list of exceptions.
+
+- Where a limit already in force was stricter, it stays.
+- A `match` counts as one decision. Counting each arm would push people to `_ =>`, which hides the cases the compiler checks today.
+- `tools/crap` is ours. The tools that exist count each arm of a `match`, and the calculation is small. It depends on `syn`, which never enters the compiler.
+- Mutation runs only on the changed code, because the whole compiler takes far longer than a pull request can wait.
