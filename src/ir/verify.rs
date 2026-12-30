@@ -156,45 +156,75 @@ impl Verifier<'_> {
 
     /// Confirms that every path to a read goes through an assignment.
     fn values_before_reads(&self) -> Result<()> {
-        let blocks = &self.function.blocks;
-        let mut origins: Vec<Vec<usize>> = vec![Vec::new(); blocks.len()];
-        let mut needed: BTreeMap<LocalId, Vec<usize>> = BTreeMap::new();
-        let mut assigned: BTreeMap<LocalId, Vec<usize>> = BTreeMap::new();
+        let flow = Flow::of(&self.function.blocks);
+        let is_param = |local: &LocalId| local.0 < self.function.params;
+        let needed = flow.needs.keys().copied();
+        let needed: Vec<LocalId> = needed.filter(|local| !is_param(local)).collect();
+        // One bit for each local, so that long functions stay fast to verify.
+        match needed.chunks(64).find_map(|group| flow.missing(group)) {
+            Some(local) => Err(format!("{local} is read before it has a value")),
+            None => Ok(()),
+        }
+    }
+}
+
+/// How values travel between the blocks of a function.
+struct Flow {
+    /// For each block, those that go to it.
+    origins: Vec<Vec<usize>>,
+    /// The blocks that read each local before they assign it.
+    needs: BTreeMap<LocalId, Vec<usize>>,
+    /// The blocks that assign each local.
+    assigns: BTreeMap<LocalId, Vec<usize>>,
+}
+
+impl Flow {
+    fn of(blocks: &[Block]) -> Self {
+        let mut flow = Self {
+            origins: vec![Vec::new(); blocks.len()],
+            needs: BTreeMap::new(),
+            assigns: BTreeMap::new(),
+        };
         for (at, block) in blocks.iter().enumerate() {
             for next in block.ending.destinations() {
-                if let Some(origins) = origins.get_mut(next.0) {
+                if let Some(origins) = flow.origins.get_mut(next.0) {
                     origins.push(at);
                 }
             }
             let usage = Usage::of(block);
             for local in usage.needs {
-                needed.entry(local).or_default().push(at);
+                flow.needs.entry(local).or_default().push(at);
             }
             for local in usage.assigns {
-                assigned.entry(local).or_default().push(at);
+                flow.assigns.entry(local).or_default().push(at);
             }
         }
-        needed.retain(|local, _| local.0 >= self.function.params);
-        let needed: Vec<(LocalId, Vec<usize>)> = needed.into_iter().collect();
-        // One bit for each local, so that long functions stay fast to verify.
-        for group in needed.chunks(64) {
-            let mut assigns = vec![0_u64; blocks.len()];
-            for (bit, (local, _)) in group.iter().enumerate() {
-                for at in assigned.get(local).into_iter().flatten() {
-                    if let Some(assigns) = assigns.get_mut(*at) {
-                        *assigns |= 1 << bit;
-                    }
-                }
-            }
-            let ready = ready_at_start(&origins, &assigns);
-            for (bit, (local, readers)) in group.iter().enumerate() {
-                let is_ready = |at: &usize| ready.get(*at).is_some_and(|r| r & (1 << bit) != 0);
-                if !readers.iter().all(is_ready) {
-                    return Err(format!("{local} is read before it has a value"));
+        flow
+    }
+
+    /// Finds a local, of up to 64, that some path reads without a value.
+    fn missing(&self, group: &[LocalId]) -> Option<LocalId> {
+        let ready = ready_at_start(&self.origins, &self.assigned_bits(group));
+        let mut locals = group.iter().enumerate();
+        let missing = locals.find(|(bit, local)| {
+            let is_ready = |at: &usize| ready.get(*at).is_some_and(|r| r & (1 << bit) != 0);
+            let mut readers = self.needs.get(local).into_iter().flatten();
+            !readers.all(is_ready)
+        });
+        missing.map(|(_, local)| *local)
+    }
+
+    /// For each block, the locals of the group that it assigns.
+    fn assigned_bits(&self, group: &[LocalId]) -> Vec<u64> {
+        let mut assigned = vec![0_u64; self.origins.len()];
+        for (bit, local) in group.iter().enumerate() {
+            for at in self.assigns.get(local).into_iter().flatten() {
+                if let Some(assigned) = assigned.get_mut(*at) {
+                    *assigned |= 1 << bit;
                 }
             }
         }
-        Ok(())
+        assigned
     }
 }
 

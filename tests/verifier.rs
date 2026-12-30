@@ -92,6 +92,32 @@ fn a_value_must_exist_on_every_path() {
     assert_eq!(refusal(function(before_a_loop)), "accepted");
 }
 
+/// Locals are followed in groups of 64, and the last one is in the second group.
+#[test]
+fn every_local_of_a_long_function_is_followed() {
+    let count = 70;
+    let assign = |local| Instruction {
+        target: Some(LocalId(local)),
+        ..set(Operation::Use(X))
+    };
+    let read = |local| set(Operation::Use(Operand::Local(LocalId(local))));
+    let long = |assigned: usize| {
+        let mut long = function(vec![
+            block(
+                (1..assigned).map(assign).collect(),
+                Ending::Goto(BlockId(1)),
+            ),
+            block((1..count).rev().map(read).collect(), RETURN),
+        ]);
+        let int = long.locals[0].clone();
+        long.locals = vec![int; count];
+        long
+    };
+    assert_eq!(refusal(long(count)), "accepted");
+    let missing = "%69 is read before it has a value";
+    assert_eq!(refusal(long(count - 1)), missing);
+}
+
 #[test]
 fn what_is_named_must_exist() {
     let lost = Operand::Local(LocalId(9));
