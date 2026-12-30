@@ -73,3 +73,41 @@ Models know English terms best, and contributors come from anywhere.
 Coding agents already use the terminal, and the description of each MCP tool also costs tokens.
 
 **So** `kariri guide`, `kariri check` and `kariri init` are the main path. `kariri mcp` offers the same content in three tools, and becomes the recommended path only if the 50 tasks show that it is better.
+
+## 10. One intermediate representation, made of blocks and locals
+
+**Proposed on 2026-12-30.**
+
+Cranelift and LLVM must agree on what a program does. A form in which each local is assigned only once is common in compilers, but both back ends already build it by themselves, and finding the last use of a value is simpler on ordinary variables.
+
+**So** the checked program becomes blocks of simple instructions over locals that can change, described in [spec 0012](../specs/0012-intermediate-representation.md). Every decision about meaning is made before the back ends.
+
+**The cost** is one more step between the source and the binary.
+
+## 11. LLVM through its text format and `clang`
+
+**Proposed on 2026-12-30.**
+
+Linking LLVM into the compiler means installing the exact LLVM version on every development machine and in CI, on three systems. Its text format needs no library, and `clang` also links the final binary.
+
+**So** `kariri build` writes LLVM text and calls `clang`. In a [test outside the repository](#12-compare-speed-with-rust-that-has-the-same-checks), code written this way ran as fast as Rust with the same checks.
+
+**The cost** is that whoever builds must have `clang`, and that the text can change between LLVM versions. `kariri run` does not need it.
+
+## 12. Compare speed with Rust that has the same checks
+
+**Proposed on 2026-12-30.**
+
+Kariri stops on integer overflow, and Rust in release mode does not. We measured what that check costs, on Linux x86-64, with rustc 1.100.1 `-O`, clang 18 `-O3` and Cranelift 0.139.1. Median of 7 runs, in seconds:
+
+| Program | Rust | Rust with checks | LLVM text with checks | Cranelift with checks |
+| --- | --- | --- | --- | --- |
+| Longest Collatz sequence below 3 million | 0.58 | 0.87 | 0.87 | 1.04 |
+| Recursive Fibonacci of 40 | 0.30 | 0.50 | not measured | not measured |
+| Primes below 2 million | 0.37 | 0.37 | not measured | not measured |
+
+The check alone costs from nothing to 1.7×, so no compiler that keeps it can promise 1.3× against Rust without it.
+
+**So** the goal of 1.3× is measured against Rust with `overflow-checks = true`, and both comparisons are published.
+
+**The cost** is that a program made only of integer arithmetic can be slower than Rust as most people compile it.

@@ -41,7 +41,7 @@ The first line turns on the hooks: format, lints, documentation and tests run be
 | Arithmetic | An operation can overflow without being handled | 1.11 |
 | Two back ends | Cranelift and LLVM give different results | 2.8 |
 | Performance | A benchmark gets more than 5% slower | 2.9 |
-| `unsafe` in the runtime | It appears outside the runtime, or without a written reason | 3.1 |
+| `unsafe` in the runtime | It appears outside the runtime, or without a written reason | 2.3 |
 | Release | The signature or the origin does not match | 5.6 |
 
 Long tests will run every night and before each release, so that a pull request gets its answer within 10 minutes.

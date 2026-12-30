@@ -27,7 +27,7 @@ flowchart TB
 | Lexer | Splits the text into tokens and tracks brackets, so that a line break inside `( )` is ignored | Works |
 | Parser | Builds the syntax tree and stops at the first error | Works |
 | Type checker | Resolves names, infers types and requires absences and failures to be handled. Each declaration reports its first error | Works |
-| Intermediate representation | Finds the owner of each value, removes copies, chooses stack or arena, and turns waiting tasks into state machines | Planned |
+| Intermediate representation | Writes every decision about meaning once, so that both back ends agree. Later steps on it remove copies, choose stack or arena, and turn waiting tasks into state machines. See its [spec](../../specs/0012-intermediate-representation.md) | Planned |
 | Cranelift and LLVM | Write machine code for arm64 and x86-64 | Planned |
 
 Two back ends serve two needs. Cranelift compiles quickly while you develop, and LLVM produces the code that goes to production. A gate will run both and compare the results.

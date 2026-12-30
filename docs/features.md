@@ -51,7 +51,7 @@ From this, the compiler will produce the database migration, input validation, S
 
 | Goal | Measure | Target |
 | --- | --- | --- |
-| Speed close to C and Rust | The same programs on the same machine | Up to 1.3× the time of Rust |
+| Speed close to C and Rust | The same programs on the same machine | Up to 1.3× the time of Rust with the same [overflow checks](decisions.md#12-compare-speed-with-rust-that-has-the-same-checks) |
 | Many simultaneous users | Requests per second of a JSON service with Postgres | At least 80% of Rust |
 | Stable under load | p99.9 latency at twice the supported load | Refuses the excess without crashing |
 | Low cloud cost | Idle memory and start time on arm64 | Up to 15 MB and 20 ms |
