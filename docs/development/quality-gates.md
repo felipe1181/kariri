@@ -12,7 +12,7 @@ On Windows, run it from Git Bash.
 
 ```sh
 git config core.hooksPath .githooks
-cargo install --locked cargo-llvm-cov cargo-deny
+cargo install --locked cargo-llvm-cov cargo-deny cargo-mutants@27.1.0 jscpd@5.5.0
 ```
 
 The first line turns on the hooks: format, lints, documentation and tests run before each commit. The compiler version comes from [`rust-toolchain.toml`](../../rust-toolchain.toml).
@@ -30,8 +30,41 @@ The first line turns on the hooks: format, lints, documentation and tests run be
 | Tests | cargo test, on Linux, macOS and Windows | A test fails | `tests/`, `src/` |
 | Repository | `tests/project.rs` | A link is broken, a spec lacks a section, or the skills differ between agents | `tests/project.rs` |
 | Guide | `tests/types.rs` | A program in the guide is wrong, or the guide passes 7,000 bytes, about 2,000 tokens | `tests/types.rs` |
-| Coverage | cargo-llvm-cov | Line coverage is below 85% | `scripts/check.sh` |
+| Architecture | `tests/project.rs` | Modules depend on each other in a cycle, or code outside `src/main.rs` touches files, processes, the network or the terminal | `tests/project.rs` |
+| Coverage | cargo-llvm-cov | Less than 90% of lines or of regions is tested | `scripts/check.sh` |
+| Risk of change | `tools/crap` | A function has CRAP of 10 or more, or cyclomatic complexity above 8 | `tools/crap/src/main.rs` |
+| Duplication | jscpd | Over 3% of the lines repeat, counting code that is 80% alike | `scripts/check.sh` |
+| Mutation | cargo-mutants, in pull requests | The tests notice less than 85% of the errors planted in the changed code | `scripts/check.sh` |
 | Dependencies | cargo-deny | There is an advisory, a refused license or an unknown origin | `deny.toml` |
+
+## What the numbers mean
+
+**Cyclomatic complexity** counts the paths through a function: 1, plus 1 for each `if`, loop, `match`, guard, `let ... else`, `&&` and `||`. A `match` counts once, however many arms it has, because the compiler proves that none is missing. The `?` operator does not count.
+
+**CRAP** joins complexity and coverage, to show which functions are risky to change:
+
+```text
+CRAP = complexity² × (1 − coverage)³ + complexity
+```
+
+A function of complexity 8 with every line tested has 8. The same function with half of its lines tested has 16, and is refused.
+
+**Regions** are the pieces of code between decisions. They stand in for branch coverage, which Rust only measures in its unstable version.
+
+**Mutation** plants a small error, such as `<` in place of `<=`, and runs the tests. If they still pass, nobody checks that behavior. Coverage says that a line ran. Mutation says that someone looked at the result.
+
+An error that goes unnoticed is one of three things: an example is missing, a test compares too little, or the change alters nothing. The first two need a test. The third needs a sentence in the pull request.
+
+### Where the compiler stands
+
+Measured on 2026-12-30, on all of `src/`. The mutation gate only sees the code that each pull request changes, so this number is a reference and blocks nothing.
+
+| Measure | Result |
+| --- | --- |
+| Lines and regions tested | 97.00% and 94.95% |
+| Functions above the limits | 0 of 272 |
+| Repeated lines, with `tools/` and `tests/` | 0.33% |
+| Planted errors that the tests notice | 376 of 442, or 85%. Activity 1.15 of the [plan](../plan.md) covers the rest |
 
 ## Gates to come
 

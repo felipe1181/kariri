@@ -12,5 +12,5 @@ description: Commit, push a branch and prepare a pull request with the right aut
 5. Write the commit title as an order, up to 72 characters, such as `Add JSON output to kariri check`. Explain why in the body, when it is not obvious.
 6. Do not credit a tool: no `Co-Authored-By`, "Generated with" or session link, in the commit or in the pull request.
 7. Check the author, committer and message with `git log --format=fuller origin/main..`.
-8. Fill in `.github/PULL_REQUEST_TEMPLATE.md`. Mark only what you verified.
+8. Fill in `.github/PULL_REQUEST_TEMPLATE.md`. Give each check its real result, and list what is pending.
 9. Deliver one activity per pull request. Do not merge.

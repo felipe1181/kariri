@@ -51,8 +51,10 @@ These two tracks rarely touch the same files:
 | 1.9 | `kariri fmt`, the single formatter, keeping comments | M | 1.1 | Free | | [0001](../specs/0001-syntax.md) |
 | 1.10 | Fuzzing of the lexer and parser, every night | S | 1.1 | Free | | [0001](../specs/0001-syntax.md) |
 | 1.11 | Refuse unchecked arithmetic in the compiler with clippy's `arithmetic_side_effects` | S | 1.1 | Free | | none |
-| 1.12 | `atomic` and `unique`, to protect rules under simultaneous requests | M | 1.6 | In progress | felipe1181 | [0006](../specs/0006-services-and-data.md) |
+| 1.12 | `atomic` and `unique`, to protect rules under simultaneous requests | M | 1.6 | Done | felipe1181 | [0006](../specs/0006-services-and-data.md) |
 | 1.13 | Repeat the trial with smaller models | S | 1.6 | Free | | [0004](../specs/0004-ai-trial.md) |
+| 1.14 | Gates for risk, duplication and mutation, with test first and a report for each change | M | 1.2 | Done | felipe1181 | none |
+| 1.15 | Test the 66 planted errors that nobody notices yet in the front end, and run mutation on the whole compiler every week | M | 1.14 | Free | | none |
 
 ```mermaid
 flowchart LR
@@ -67,9 +69,10 @@ flowchart LR
   a5 --> a8["1.8 kariri guide"]
   a6 --> a12["1.12 atomic and unique"]
   a6 --> a13["1.13 Smaller models"]
+  a14["1.14 Risk gates"] --> a15["1.15 Stronger tests"]
 
   classDef done fill:#d9f2e3,stroke:#2f855a,color:#1a202c
-  class a1,a4,a5,a6,a8 done
+  class a1,a4,a5,a6,a8,a12,a14 done
 ```
 
 Activities in green are done.
