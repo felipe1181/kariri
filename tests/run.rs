@@ -329,6 +329,9 @@ fn a_list_is_a_value() {
            let old = box
            box.tags.push(\"x\")\nbox.tags.push(box.name + \"y\")
            print(old.tags.len)\nprint(box.tags[1])
+           let later = box
+           box.tags.push(\"z\")
+           print(later.tags.len)
            var boxes = [box, old]
            let joined = boxes + boxes
            boxes[0].tags[0] = \"new\"
@@ -336,7 +339,7 @@ fn a_list_is_a_value() {
            rows.push(rows[0])\nrows[2][0] = 0
            print(rows[0][0])
          }",
-        "true true 4 3 true true 0 ay x new x 1",
+        "true true 4 3 true true 0 ay 2 x new x 1",
     );
 }
 
@@ -355,8 +358,10 @@ fn a_tree_is_a_value() {
            print(old.kids[0].kids[1].id)
            print(node.kids[0].kids[1].id)
            print(node.kids[1].kids[1].id)
+           node.kids.push(node)
+           print(node.kids[2].kids.len)
          }",
-        "false 2 99 2",
+        "false 2 99 2 2",
     );
 }
 
@@ -376,11 +381,18 @@ fn an_empty_list_takes_the_type_around_it() {
            print(early(1).len + early(0).len)\nprint(count())
            a += [1, 2]\na += []
            print(a + [] == [1, 2])
+           let both: [Int] = [] + []
+           let one = if a.len == 2 { [] } else { [1] }
+           print(both == one)
+           let other = if a.len == 2 { [1] } else { [] }
+           print(other.len)\nprint([[]] == [both])
+           let halves: [Float] = [1, 0.5]
+           print(halves[0])
            var rows: [[Float]] = [[], []]
            rows[0].push(1.5)
            print(rows[0][0])\nprint(rows[1].len)
          }",
-        "true true false true 1 1 0 true 1.5 0",
+        "true true false true 1 1 0 true true 1 true 1.0 1.5 0",
     );
 }
 

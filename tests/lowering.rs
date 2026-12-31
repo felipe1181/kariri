@@ -454,6 +454,16 @@ fn a_loop_goes_through_a_copy_of_the_list() {
     );
 }
 
+#[test]
+fn a_list_of_emails_is_a_list_of_texts() {
+    let source = "fn f(a: [Email], b: [[Email]]) -> [[Str]] { b + [a] }";
+    let text = try_lower(source).unwrap();
+    assert!(
+        text.starts_with("list l0 [Text]\nlist l1 [l0]\n\n"),
+        "{text}"
+    );
+}
+
 /// Only code that can change a variable makes a copy of it first.
 #[test]
 fn a_list_is_copied_only_when_it_can_change_on_the_way() {
@@ -463,6 +473,7 @@ fn a_list_is_copied_only_when_it_can_change_on_the_way() {
         text.matches("= copy").count()
     };
     assert_eq!(copies("n + a[-n]"), 0);
+    assert_eq!(copies("f(n) + [n][0]"), 0);
     assert_eq!(copies("if n > 0 { a = [2]\n1 } else { 0 }"), 1);
 }
 

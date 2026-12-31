@@ -51,6 +51,10 @@ fn a_value_has_the_type_that_was_found() {
         ("let a = ns.map(n => n > 0)", "[Bool]"),
         ("let a: Level = low", "Level"),
         ("let a = user?.name.len", "Int?"),
+        ("let a: [Int] = []", "[Int]"),
+        ("let a: [Int]? = []", "[Int]"),
+        ("let a: [Int]? = if true { [] } else { none }", "[Int]?"),
+        ("let a: [Float] = [1, 2]", "[Float]"),
     ] {
         let (body, facts) = body(line);
         assert_eq!(ty(&facts, last_value(body).id), expected, "{line}");

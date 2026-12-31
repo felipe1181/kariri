@@ -239,7 +239,7 @@ impl Checker<'_> {
     fn list(&mut self, items: &[Expr], hint: Option<&Ty>) -> Result<Ty> {
         let hint = match hint.map(Ty::core) {
             // An empty list beside this one says nothing about the items.
-            Some(Ty::List(item)) if **item != Ty::Never => Some(Ty::clone(item)),
+            Some(Ty::List(item)) if !item.is_incomplete() => Some(Ty::clone(item)),
             _ => None,
         };
         let mut result = Ty::Never;
