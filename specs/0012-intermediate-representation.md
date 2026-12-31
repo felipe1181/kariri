@@ -1,7 +1,7 @@
 # 0012. Intermediate representation
 
 **Status:** In progress\
-**Activities:** 2.1, 2.2, 2.16 and 2.21. Activities 2.4 to 2.6 extend it.
+**Activities:** 2.1, 2.2, 2.16 and 2.21. Activities 2.4 to 2.6, 2.22 and 2.23 extend it.
 
 ## Problem
 
@@ -86,7 +86,8 @@ b4:
 | `Unit` | Nothing: no local has this type | 2.2 |
 | `Money` | `Int`, in millionths of a dollar | 2.20 |
 | `Duration`, `Time` | `Int`, in microseconds. `Time` counts from 1970 in UTC | 2.20 |
-| Text, records, lists | Own memory | 2.4 |
+| Text | Own memory. UTF-8 that never changes, so copies can share it | 2.4 |
+| Records, lists | Own memory | 2.22, 2.23 |
 | Variants, `T?`, `T!` | A number that says which case it is, and its values | 2.5 |
 
 ### Arithmetic
@@ -98,7 +99,7 @@ b4:
 
 ### Memory
 
-19. Reading a local that owns memory says `copy` or `move`. Lowering always writes `copy`, which is correct and slow.
+19. Reading a local that owns memory says `copy` or `move`, as in `print copy %1`. Lowering always writes `copy`, which is correct and slow.
 20. A later step, from activity 2.6, turns the last `copy` of a local into `move` and adds a `drop` where an owner ends. Removing copies never changes what a program prints.
 
 ### Verification

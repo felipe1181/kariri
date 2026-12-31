@@ -33,6 +33,15 @@ pub enum Type {
     /// IEEE 754, with 64 bits.
     Float,
     Bool,
+    /// UTF-8 text that never changes.
+    Text,
+}
+
+impl Type {
+    /// Whether a value keeps something in memory beyond its own place.
+    pub fn owns_memory(self) -> bool {
+        self == Self::Text
+    }
 }
 
 /// Holds one value of one type, and can be assigned more than once.
@@ -69,8 +78,12 @@ pub struct Instruction {
 pub enum Operation {
     /// Gives the operand itself.
     Use(Operand),
+    /// Gives a text written in the source.
+    Text(String),
+    /// Writes a number or a `Bool` as `print` shows it, in a new text.
+    ToText(Operand),
     Unary(UnaryOperator, Operand),
-    /// Both operands have the same type.
+    /// Both operands have the same type. `Add` joins two texts in a new one.
     Binary(BinaryOperator, Operand, Operand),
     Call {
         function: String,
@@ -122,10 +135,22 @@ impl BinaryOperator {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Operand {
+    /// Reads a local whose type owns no memory.
     Local(LocalId),
+    /// Reads a local whose type owns memory. The local keeps its value.
+    Copy(LocalId),
     Int(i64),
     Float(f64),
     Bool(bool),
+}
+
+impl Operand {
+    pub fn local(self) -> Option<LocalId> {
+        match self {
+            Self::Local(local) | Self::Copy(local) => Some(local),
+            Self::Int(_) | Self::Float(_) | Self::Bool(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

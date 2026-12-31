@@ -1,6 +1,6 @@
 //! Writes one function as LLVM text.
 
-use super::{type_name, Results};
+use super::{escaped, type_name, Results};
 use crate::diagnostic::Position;
 use crate::ir::{
     BinaryOperator, Block, Ending, Function, Instruction, LocalId, Operand, Operation, Type,
@@ -21,6 +21,8 @@ pub struct Writer<'a> {
     function: &'a Function,
     results: &'a Results<'a>,
     text: String,
+    /// The texts written in the source, which go outside the function.
+    constants: String,
     /// Values and labels that LLVM needs and the program does not have.
     extra: usize,
 }
@@ -31,6 +33,7 @@ impl<'a> Writer<'a> {
             function,
             results,
             text: String::new(),
+            constants: String::new(),
             extra: 0,
         }
     }
@@ -49,6 +52,9 @@ impl<'a> Writer<'a> {
         for (at, ty) in types.iter().enumerate() {
             self.line(&format!("%l{at} = alloca {ty}"));
         }
+        if self.function.locals.iter().any(|l| l.ty == Type::Text) {
+            self.line("%text = alloca { ptr, i64 }");
+        }
         for (at, ty) in types.iter().take(self.function.params).enumerate() {
             self.line(&format!("store {ty} %p{at}, ptr %l{at}"));
         }
@@ -64,7 +70,7 @@ impl<'a> Writer<'a> {
             self.ending(&block.ending);
         }
         self.text.push_str("}\n");
-        self.text
+        self.text + &self.constants
     }
 
     fn line(&mut self, line: &str) {
@@ -119,6 +125,8 @@ impl<'a> Writer<'a> {
         let position = instruction.position.unwrap_or(NOWHERE);
         let result = match &instruction.operation {
             Operation::Use(value) => Some(self.operand(*value)),
+            Operation::Text(text) => Some(self.constant(text)),
+            Operation::ToText(value) => Some(self.number_text(*value)),
             Operation::Unary(operator, value) => Some(self.unary(*operator, *value, position)),
             Operation::Binary(operator, left, right) => {
                 Some(self.binary(*operator, *left, *right, position))
@@ -138,7 +146,9 @@ impl<'a> Writer<'a> {
     fn type_of(&self, operand: Operand) -> Type {
         match operand {
             // The verifier has confirmed that the local exists.
-            Operand::Local(LocalId(at)) => self.function.locals.get(at).map_or(Type::Int, |l| l.ty),
+            Operand::Local(LocalId(at)) | Operand::Copy(LocalId(at)) => {
+                self.function.locals.get(at).map_or(Type::Int, |l| l.ty)
+            }
             Operand::Int(_) => Type::Int,
             Operand::Float(_) => Type::Float,
             Operand::Bool(_) => Type::Bool,
@@ -147,7 +157,8 @@ impl<'a> Writer<'a> {
 
     fn operand(&mut self, operand: Operand) -> String {
         match operand {
-            Operand::Local(LocalId(at)) => {
+            // A text never changes, so a copy can share its bytes.
+            Operand::Local(LocalId(at)) | Operand::Copy(LocalId(at)) => {
                 let ty = type_name(self.type_of(operand));
                 self.value(&format!("load {ty}, ptr %l{at}"))
             }
@@ -164,7 +175,7 @@ impl<'a> Writer<'a> {
         match (operator, ty) {
             (UnaryOperator::Not, _) => self.value(&format!("xor i1 {value}, true")),
             (UnaryOperator::Negate, Type::Float) => self.value(&format!("fneg double {value}")),
-            (UnaryOperator::Negate, Type::Int | Type::Bool) => {
+            (UnaryOperator::Negate, Type::Int | Type::Bool | Type::Text) => {
                 self.checked("ssub", "0", &value, position)
             }
         }
@@ -180,6 +191,9 @@ impl<'a> Writer<'a> {
         let ty = self.type_of(left);
         let left = self.operand(left);
         let right = self.operand(right);
+        if ty == Type::Text {
+            return self.text_binary(operator, &left, &right);
+        }
         if !operator.is_arithmetic() {
             let comparison = comparison(operator, ty);
             return self.value(&format!("{comparison} {} {left}, {right}", type_name(ty)));
@@ -195,6 +209,54 @@ impl<'a> Writer<'a> {
             BinaryOperator::Remainder => self.division("srem", &left, &right, position),
             _ => self.division("sdiv", &left, &right, position),
         }
+    }
+
+    /// Puts a text of the source outside the function, and gives its value.
+    fn constant(&mut self, text: &str) -> String {
+        let name = format!("@text.{}.{}", self.function.name, self.number());
+        let length = text.len();
+        self.constants.push_str(&format!(
+            "{name} = private unnamed_addr constant [{length} x i8] c\"{}\"\n",
+            escaped(text)
+        ));
+        format!("{{ ptr {name}, i64 {length} }}")
+    }
+
+    /// The address and the length of a text, as the runtime receives them.
+    fn parts(&mut self, text: &str) -> String {
+        let bytes = self.value(&format!("extractvalue {{ ptr, i64 }} {text}, 0"));
+        let length = self.value(&format!("extractvalue {{ ptr, i64 }} {text}, 1"));
+        format!("ptr {bytes}, i64 {length}")
+    }
+
+    /// Calls a function of the runtime that writes a text in `%text`.
+    fn new_text(&mut self, function: &str, arguments: &str) -> String {
+        self.line(&format!(
+            "call void @kariri_{function}(ptr %text, {arguments})"
+        ));
+        self.value("load { ptr, i64 }, ptr %text")
+    }
+
+    fn number_text(&mut self, value: Operand) -> String {
+        let ty = self.type_of(value);
+        let value = self.operand(value);
+        match ty {
+            Type::Int => self.new_text("int_to_text", &format!("i64 {value}")),
+            Type::Float => self.new_text("float_to_text", &format!("double {value}")),
+            Type::Bool => self.new_text("bool_to_text", &format!("i1 zeroext {value}")),
+            Type::Text => value,
+        }
+    }
+
+    /// Texts are in the order of their characters in Unicode.
+    fn text_binary(&mut self, operator: BinaryOperator, left: &str, right: &str) -> String {
+        let both = format!("{}, {}", self.parts(left), self.parts(right));
+        if operator.is_arithmetic() {
+            return self.new_text("join", &both);
+        }
+        let order = self.value(&format!("call i32 @kariri_compare({both})"));
+        let comparison = comparison(operator, Type::Int);
+        self.value(&format!("{comparison} i32 {order}, 0"))
     }
 
     /// Arithmetic on `Int` that stops the program if the result does not fit.
@@ -241,11 +303,13 @@ impl<'a> Writer<'a> {
     fn print(&mut self, value: Operand) {
         let ty = self.type_of(value);
         let value = self.operand(value);
-        self.line(&match ty {
+        let line = match ty {
             Type::Int => format!("call void @kariri_print_int(i64 {value})"),
             Type::Float => format!("call void @kariri_print_float(double {value})"),
             Type::Bool => format!("call void @kariri_print_bool(i1 zeroext {value})"),
-        });
+            Type::Text => format!("call void @kariri_print_text({})", self.parts(&value)),
+        };
+        self.line(&line);
     }
 
     fn ending(&mut self, ending: &Ending) {

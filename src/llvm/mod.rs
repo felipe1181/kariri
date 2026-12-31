@@ -40,6 +40,12 @@ declare i32 @kariri_start(ptr, ptr, i64)
 declare void @kariri_print_int(i64)
 declare void @kariri_print_float(double)
 declare void @kariri_print_bool(i1 zeroext)
+declare void @kariri_print_text(ptr, i64)
+declare void @kariri_join(ptr, ptr, i64, ptr, i64)
+declare i32 @kariri_compare(ptr, i64, ptr, i64)
+declare void @kariri_int_to_text(ptr, i64)
+declare void @kariri_float_to_text(ptr, double)
+declare void @kariri_bool_to_text(ptr, i1 zeroext)
 declare void @kariri_stop(i32, i64, i64) cold noreturn
 @kariri_stack_limit = external global i64
 ";
@@ -83,5 +89,7 @@ fn type_name(ty: Type) -> &'static str {
         Type::Int => "i64",
         Type::Float => "double",
         Type::Bool => "i1",
+        // Where the bytes are, and how many.
+        Type::Text => "{ ptr, i64 }",
     }
 }

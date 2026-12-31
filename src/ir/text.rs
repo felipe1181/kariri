@@ -60,6 +60,8 @@ impl Display for Operation {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
         match self {
             Self::Use(value) => write!(f, "{value}"),
+            Self::Text(text) => write!(f, "{text:?}"),
+            Self::ToText(value) => write!(f, "to_text {value}"),
             Self::Unary(operator, value) => write!(f, "{operator} {value}"),
             Self::Binary(operator, left, right) => write!(f, "{operator} {left}, {right}"),
             Self::Print(value) => write!(f, "print {value}"),
@@ -90,6 +92,7 @@ impl Display for Operand {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
         match self {
             Self::Local(local) => write!(f, "{local}"),
+            Self::Copy(local) => write!(f, "copy {local}"),
             Self::Int(value) => write!(f, "{value}"),
             // Keeps the point, as in `2.0`, so that it is never read as an Int.
             Self::Float(value) => write!(f, "{value:?}"),
@@ -116,6 +119,7 @@ impl Display for Type {
             Self::Int => "Int",
             Self::Float => "Float",
             Self::Bool => "Bool",
+            Self::Text => "Text",
         })
     }
 }

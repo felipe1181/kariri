@@ -57,6 +57,16 @@ impl<'a> Builder<'a> {
         LocalId(self.locals.len() - 1)
     }
 
+    /// Reads a local in the way that its type asks for.
+    pub fn read(&self, local: LocalId) -> Operand {
+        let found = self.locals.get(local.0);
+        if found.is_some_and(|local| local.ty.owns_memory()) {
+            Operand::Copy(local)
+        } else {
+            Operand::Local(local)
+        }
+    }
+
     pub fn label(&mut self) -> Label {
         self.labels += 1;
         BlockId(self.labels - 1)

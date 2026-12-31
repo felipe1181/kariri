@@ -3,8 +3,8 @@
 //! better than running a wrong program.
 
 use super::{
-    Block, BlockId, Ending, Function, Instruction, LocalId, Operand, Operation, Program, Type,
-    UnaryOperator,
+    BinaryOperator, Block, BlockId, Ending, Function, Instruction, LocalId, Operand, Operation,
+    Program, Type, UnaryOperator,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -83,22 +83,24 @@ impl Verifier<'_> {
     fn operation(&self, operation: &Operation) -> Result<Option<Type>> {
         match operation {
             Operation::Use(value) => self.operand(*value).map(Some),
+            Operation::Text(_) => Ok(Some(Type::Text)),
+            Operation::ToText(value) => {
+                agree(self.operand(*value)? != Type::Text)?;
+                Ok(Some(Type::Text))
+            }
             Operation::Print(value) => self.operand(*value).map(|_| None),
             Operation::Unary(operator, value) => {
                 let ty = self.operand(*value)?;
-                let is_right = (ty == Type::Bool) == (*operator == UnaryOperator::Not);
-                agree(is_right)?;
+                agree(match operator {
+                    UnaryOperator::Negate => is_number(ty),
+                    UnaryOperator::Not => ty == Type::Bool,
+                })?;
                 Ok(Some(ty))
             }
             Operation::Binary(operator, left, right) => {
                 let ty = self.operand(*left)?;
                 agree(ty == self.operand(*right)?)?;
-                if operator.is_arithmetic() {
-                    agree(ty != Type::Bool)?;
-                    return Ok(Some(ty));
-                }
-                agree(ty != Type::Bool || operator.is_equality())?;
-                Ok(Some(Type::Bool))
+                binary_result(*operator, ty).map(Some)
             }
             Operation::Call { function, args } => {
                 let Some(called) = self.functions.get(function.as_str()) else {
@@ -141,7 +143,13 @@ impl Verifier<'_> {
 
     fn operand(&self, operand: Operand) -> Result<Type> {
         match operand {
-            Operand::Local(id) => self.local(id),
+            Operand::Local(id) | Operand::Copy(id) => {
+                let ty = self.local(id)?;
+                if ty.owns_memory() == matches!(operand, Operand::Copy(_)) {
+                    return Ok(ty);
+                }
+                Err(format!("{id} is read in the wrong way"))
+            }
             Operand::Int(_) => Ok(Type::Int),
             Operand::Float(_) => Ok(Type::Float),
             Operand::Bool(_) => Ok(Type::Bool),
@@ -271,9 +279,11 @@ impl Usage {
         let mut usage = Self::default();
         for instruction in &block.instructions {
             match &instruction.operation {
-                Operation::Use(value) | Operation::Print(value) | Operation::Unary(_, value) => {
-                    usage.read(*value);
-                }
+                Operation::Text(_) => {}
+                Operation::Use(value)
+                | Operation::ToText(value)
+                | Operation::Print(value)
+                | Operation::Unary(_, value) => usage.read(*value),
                 Operation::Binary(_, left, right) => {
                     usage.read(*left);
                     usage.read(*right);
@@ -291,7 +301,7 @@ impl Usage {
     }
 
     fn read(&mut self, operand: Operand) {
-        if let Operand::Local(local) = operand {
+        if let Some(local) = operand.local() {
             if !self.assigns.contains(&local) {
                 self.needs.insert(local);
             }
@@ -306,12 +316,31 @@ fn agree(types_agree: bool) -> Result<()> {
     Err("the types do not agree".to_string())
 }
 
+/// The type of an operation on two values of a type.
+fn binary_result(operator: BinaryOperator, ty: Type) -> Result<Type> {
+    if operator.is_arithmetic() {
+        let joins = ty == Type::Text && operator == BinaryOperator::Add;
+        agree(is_number(ty) || joins)?;
+        return Ok(ty);
+    }
+    agree(ty != Type::Bool || operator.is_equality())?;
+    Ok(Type::Bool)
+}
+
+fn is_number(ty: Type) -> bool {
+    matches!(ty, Type::Int | Type::Float)
+}
+
 /// Whether the operation can end the program with an error of its own.
 fn can_stop(operation: &Operation, result: Option<Type>) -> bool {
     let is_arithmetic = match operation {
         Operation::Unary(operator, _) => *operator == UnaryOperator::Negate,
         Operation::Binary(operator, ..) => operator.is_arithmetic(),
-        Operation::Use(_) | Operation::Print(_) | Operation::Call { .. } => false,
+        Operation::Use(_)
+        | Operation::Text(_)
+        | Operation::ToText(_)
+        | Operation::Print(_)
+        | Operation::Call { .. } => false,
     };
     is_arithmetic && result == Some(Type::Int)
 }

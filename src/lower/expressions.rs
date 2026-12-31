@@ -44,7 +44,7 @@ impl<'a> Lowerer<'a> {
             operation => {
                 let local = self.builder.local(None, ty);
                 self.store(local, operation);
-                Operand::Local(local)
+                self.builder.read(local)
             }
         }
     }
@@ -66,6 +66,7 @@ impl<'a> Lowerer<'a> {
                 self.number(expr, digits).map(Computed::Operand)
             }
             ExprKind::Bool(value) => Ok(Computed::Operand(Operand::Bool(*value))),
+            ExprKind::Text(text) => Ok(Computed::Operation(Operation::Text(text.clone()), None)),
             ExprKind::Name(name) => self.name(expr, name).map(Computed::Operand),
             ExprKind::Unary { operator, value } => self.unary(expr, *operator, value),
             ExprKind::Binary {
@@ -105,7 +106,8 @@ impl<'a> Lowerer<'a> {
         }
         // Refuses a variable of a type that has no place yet.
         self.ty(expr.id, expr.position)?;
-        self.variable(name, expr.position).map(Operand::Local)
+        let local = self.variable(name, expr.position)?;
+        Ok(self.builder.read(local))
     }
 
     fn unary(&mut self, expr: &'a Expr, operator: Symbol, value: &'a Expr) -> Result<Computed> {
@@ -150,7 +152,7 @@ impl<'a> Lowerer<'a> {
     /// Copies the value of a variable that can change before it is used. In
     /// `n + if ok { n = 5 ... }`, the left side is the old `n`.
     pub(super) fn settled(&mut self, value: Operand, expr: &Expr) -> Result<Operand> {
-        let Operand::Local(from) = value else {
+        let Some(from) = value.local() else {
             return Ok(value);
         };
         if !self.mutable.contains(&from) {
@@ -161,7 +163,7 @@ impl<'a> Lowerer<'a> {
         };
         let copy = self.builder.local(None, ty);
         self.builder.assign(copy, value);
-        Ok(Operand::Local(copy))
+        Ok(self.builder.read(copy))
     }
 
     /// Gives `true` or `false` from an expression made of `&&` and `||`.
@@ -239,7 +241,7 @@ impl<'a> Lowerer<'a> {
         self.arrive(result, value, after);
         self.builder.begin(after);
         Ok(result.map_or(Computed::Nothing, |local| {
-            Computed::Operand(Operand::Local(local))
+            Computed::Operand(self.builder.read(local))
         }))
     }
 
@@ -253,8 +255,14 @@ impl<'a> Lowerer<'a> {
 
     fn call(&mut self, callee: &'a Expr, args: &'a [Argument]) -> Result<Computed> {
         let position = callee.position;
-        let ExprKind::Name(name) = &callee.kind else {
-            return Err(cannot_run_yet(position, "a method"));
+        let name = match &callee.kind {
+            ExprKind::Name(name) => name,
+            ExprKind::Field {
+                value,
+                name,
+                safe: false,
+            } if name == "to_str" => return self.text_of(value),
+            _ => return Err(cannot_run_yet(position, "a method")),
         };
         let meaning = self.facts.meaning(callee.id);
         if let ("print", Some(Meaning::Builtin), [arg]) = (name.as_str(), meaning, args) {
@@ -276,6 +284,16 @@ impl<'a> Lowerer<'a> {
             return Ok(Computed::Nothing);
         }
         Ok(Computed::Operation(call, None))
+    }
+
+    fn text_of(&mut self, value: &'a Expr) -> Result<Computed> {
+        let ty = self.ty(value.id, value.position)?;
+        let value = self.operand(value)?;
+        Ok(if ty == Some(Type::Text) {
+            Computed::Operand(value)
+        } else {
+            Computed::Operation(Operation::ToText(value), None)
+        })
     }
 
     /// Lowers the arguments in the order they are written, and gives them in
@@ -325,7 +343,11 @@ impl<'a> Lowerer<'a> {
 fn is_simple(expr: &Expr) -> bool {
     matches!(
         expr.kind,
-        ExprKind::Name(_) | ExprKind::Integer(_) | ExprKind::Decimal(_) | ExprKind::Bool(_)
+        ExprKind::Name(_)
+            | ExprKind::Integer(_)
+            | ExprKind::Decimal(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Text(_)
     )
 }
 
@@ -349,7 +371,6 @@ fn binary_operator(symbol: Symbol) -> Option<BinaryOperator> {
 /// Names an expression that has no lowering yet.
 fn unsupported(kind: &ExprKind) -> &'static str {
     match kind {
-        ExprKind::Text(_) => "text",
         ExprKind::Duration(_) => "a duration",
         ExprKind::Money(_) => "money",
         ExprKind::None => "`none`",

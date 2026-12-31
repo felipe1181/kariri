@@ -291,6 +291,47 @@ fn a_call_without_a_result_assigns_nothing() {
     );
 }
 
+/// Reading a text says `copy`, because the text owns memory.
+#[test]
+fn texts_are_copied_joined_and_compared() {
+    gives(
+        "fn f(a: Str, mail: Email, n: Int) -> Str {
+           var b = a
+           b += \"\\n\" + n.to_str() + mail.to_str()
+           if b < a { b } else { \"é\" }
+         }",
+        "fn f(%0 a: Text, %1 mail: Text, %2 n: Int) -> Text
+         %3 b: Text
+         %4: Text
+         %5: Text
+         %6: Text
+         %7: Text
+         %8: Text
+         %9: Text
+         %10: Bool
+         %11: Text
+         b0:
+         %3 = copy %0
+         %4 = copy %3
+         %5 = \"\\n\"
+         %6 = to_text %2
+         %7 = add copy %5, copy %6
+         %8 = add copy %7, copy %1
+         %3 = add copy %4, copy %8
+         %10 = less copy %3, copy %0
+         if %10 goto b1 else b2
+         b1:
+         %9 = copy %3
+         goto b3
+         b2:
+         %11 = \"é\"
+         %9 = copy %11
+         goto b3
+         b3:
+         return copy %9",
+    );
+}
+
 #[test]
 fn what_cannot_run_yet_says_so() {
     for (source, message) in [
@@ -301,7 +342,7 @@ fn what_cannot_run_yet_says_so() {
         ("ai a() -> Int { \"x\" }", "`ai` cannot run yet"),
         ("api /a public { }", "`api` cannot run yet"),
         ("fn f() { max(1, 2) }", "1:10: `max` cannot run yet"),
-        ("fn f(t: Str) { }", "a value of type Str cannot run yet"),
+        ("fn f(t: Id) { }", "a value of type Id cannot run yet"),
         (
             "fn f() -> Int! { 1 }",
             "a value of type Int! cannot run yet",

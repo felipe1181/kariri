@@ -262,6 +262,7 @@ fn ir_type(ty: &Ty, position: Position) -> Result<Type> {
         Ty::Int => Ok(Type::Int),
         Ty::Float => Ok(Type::Float),
         Ty::Bool => Ok(Type::Bool),
+        Ty::Str | Ty::Email => Ok(Type::Text),
         _ => Err(cannot_run_yet(position, &format!("a value of type {ty}"))),
     }
 }

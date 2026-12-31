@@ -183,6 +183,46 @@ fn only_equality_compares_answers() {
     assert!(compare(BinaryOperator::Less).contains("do not agree"));
 }
 
+/// `%0` and `%1` are texts here.
+#[test]
+fn texts_accept_only_what_they_can_do() {
+    let try_out = |operation, result| {
+        let mut written = function(vec![block(vec![set(operation)], RETURN)]);
+        let mut locals = vec![written.locals[0].clone(); 2];
+        locals[0].ty = Type::Text;
+        locals[1].ty = result;
+        written.locals = locals;
+        refusal(written)
+    };
+    let a = Operand::Copy(LocalId(0));
+    let binary = |operator| Operation::Binary(operator, a, a);
+    let wrong = "the types do not agree";
+    for (operation, result, expected) in [
+        (Operation::Text("a".into()), Type::Text, "accepted"),
+        (Operation::Text("a".into()), Type::Int, "does not fit"),
+        (Operation::Use(a), Type::Text, "accepted"),
+        (Operation::Use(X), Type::Text, "%0 is read in the wrong way"),
+        (Operation::ToText(Operand::Int(1)), Type::Text, "accepted"),
+        (Operation::ToText(a), Type::Text, wrong),
+        (binary(BinaryOperator::Add), Type::Text, "accepted"),
+        (binary(BinaryOperator::Subtract), Type::Text, wrong),
+        (binary(BinaryOperator::Less), Type::Bool, "accepted"),
+        (
+            Operation::Unary(UnaryOperator::Negate, a),
+            Type::Text,
+            wrong,
+        ),
+        (Operation::Unary(UnaryOperator::Not, a), Type::Text, wrong),
+    ] {
+        let found = try_out(operation.clone(), result);
+        assert!(found.contains(expected), "{operation}: {found}");
+    }
+    let copied = one(Operation::Use(Operand::Copy(LocalId(0))));
+    assert!(copied.contains("wrong way"), "{copied}");
+    let unset = function(vec![block(vec![set(Operation::ToText(Y))], RETURN)]);
+    assert!(refusal(unset).contains("does not fit"));
+}
+
 #[test]
 fn what_can_stop_needs_a_position() {
     for operation in [
