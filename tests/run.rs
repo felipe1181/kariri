@@ -155,6 +155,76 @@ fn loops_conditions_and_calls_work_together() {
     );
 }
 
+/// Checks the whole output, because a text can have spaces and line breaks.
+#[track_caller]
+fn writes(name: &str, source: &str, expected: &str) {
+    let output = run(name, source);
+    assert_eq!(text(&output.stderr), "", "{source}");
+    assert_eq!(text(&output.stdout), expected);
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[test]
+fn a_text_is_written_as_it_is() {
+    writes(
+        "hello",
+        "fn main() { print(\"hello\")\nprint(\"\")\nprint(\"olá \\\"%s\\\" \\\\00\\n\\t😀\") }",
+        "hello\n\nolá \"%s\" \\00\n\t😀\n",
+    );
+}
+
+#[test]
+fn texts_can_be_joined_kept_and_given_back() {
+    writes(
+        "join",
+        "fn greet(name: Str, mark: Str = \"!\") -> Str { \"Hi, \" + name + mark }
+         fn main() {
+           var a = greet(\"Ana\")
+           let before = a
+           a += \" Bye\"
+           print(a)\nprint(before)
+           print(greet(mark: \"?\", name: \"\"))
+           var line = \"\"
+           for i in 0..5 { line += i.to_str() }
+           print(line)
+           print(a + if a == before { \"\" } else { a = \"changed\"\n\".\" })
+         }",
+        "Hi, Ana! Bye\nHi, Ana!\nHi, ?\n01234\nHi, Ana! Bye.\n",
+    );
+}
+
+#[test]
+fn numbers_become_the_text_that_print_shows() {
+    writes(
+        "to_str",
+        "fn main() {
+           print((-9223372036854775807 - 1).to_str() + \"|\" + 2.0.to_str() + \"|\" + (0.1 + 0.2).to_str())
+           print(true.to_str() + false.to_str() + \"same\".to_str())
+         }",
+        "-9223372036854775808|2.0|0.30000000000000004\ntruefalsesame\n",
+    );
+}
+
+/// By character, so a capital comes before a small letter, and an accent after.
+#[test]
+fn texts_have_an_order() {
+    shows(
+        "order",
+        "fn show(a: Str, b: Str) {
+           print(a == b)\nprint(a != b)\nprint(a < b)\nprint(a <= b)\nprint(a > b)\nprint(a >= b)
+         }
+         fn main() {
+           show(\"a\", \"ab\")\nshow(\"é\", \"z\")\nshow(\"B\", \"B\")\nshow(\"\", \"A\")
+           print(\"B\" < \"a\")
+         }",
+        "false true true true false false
+         false true false false true true
+         true false false true false true
+         false true true true false false
+         true",
+    );
+}
+
 #[test]
 fn an_error_stops_the_program_at_its_place() {
     let smallest = "let low = -9223372036854775807 - 1\n";
@@ -236,7 +306,11 @@ fn a_program_that_cannot_start_says_why() {
         ("result", "fn main() -> Int { 1 }", takes),
         ("wrong", "fn main() { x }", "unknown name `x`"),
         ("syntax", "fn main( { }", "syntax.kri:1:10: expected"),
-        ("later", "fn main() { print(\"a\") }", "text cannot run yet"),
+        (
+            "later",
+            "fn main() { let a = [1] }",
+            "a list cannot run yet",
+        ),
         ("unit", "fn main() -> Unit! { }", "Unit! cannot run yet"),
     ] {
         let output = run(name, source);

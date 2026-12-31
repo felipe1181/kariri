@@ -20,8 +20,8 @@ Usage:
   kariri --version         Show the version
   kariri --help            Show this help
 
-Pre-alpha: run and build need clang, and work for functions with numbers, if
-and loops.";
+Pre-alpha: run and build need clang, and work for functions with numbers, text,
+if and loops.";
 
 const GUIDE: &str = include_str!("../docs/guide.md");
 

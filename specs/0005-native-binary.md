@@ -1,7 +1,7 @@
 # 0005. Native binary
 
 **Status:** In progress\
-**Activities:** 2.3 to 2.9, 2.11 and 2.17 to 2.20
+**Activities:** 2.3 to 2.9, 2.11, 2.17 to 2.20, 2.22 and 2.23
 
 ## Problem
 
@@ -46,6 +46,7 @@ An error while running is written to the standard error output as `file.kri:3:12
 | `Int` division or remainder by zero | `division by zero` |
 | Access out of bounds | `position 5 is outside a list of 3 items` |
 | `main` returns a failure | `error: ` and the message of the failure, without a position |
+| No memory left for a new text | `the program ran out of memory`, without a position |
 | Calls nested too deep | `the program ran out of stack`, without a position |
 
 The program never continues with a wrong value.

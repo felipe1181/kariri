@@ -56,19 +56,134 @@ pub unsafe extern "C" fn kariri_start(
     }
 }
 
+/// A text as the program sees it. Its bytes never change and stay until the
+/// program ends.
+#[repr(C)]
+pub struct Text {
+    bytes: *const u8,
+    length: usize,
+}
+
+impl Text {
+    fn new(bytes: Vec<u8>) -> Self {
+        let bytes: &'static [u8] = bytes.leak();
+        Self {
+            bytes: bytes.as_ptr(),
+            length: bytes.len(),
+        }
+    }
+}
+
+/// # Safety
+///
+/// `bytes` must point to `length` bytes that never change.
+#[no_mangle]
+pub unsafe extern "C" fn kariri_print_text(bytes: *const u8, length: usize) {
+    // SAFETY: the caller makes the same promise.
+    print_line(unsafe { std::slice::from_raw_parts(bytes, length) });
+}
+
+/// Writes in `result` a new text with the two texts, one after the other.
+///
+/// # Safety
+///
+/// `result` must have room for a text, and each address must point to as many
+/// bytes as the length after it, which never change.
+#[no_mangle]
+pub unsafe extern "C" fn kariri_join(
+    result: *mut Text,
+    left: *const u8,
+    left_length: usize,
+    right: *const u8,
+    right_length: usize,
+) {
+    // SAFETY: the caller promises that these bytes exist and never change.
+    let left = unsafe { std::slice::from_raw_parts(left, left_length) };
+    // SAFETY: as above.
+    let right = unsafe { std::slice::from_raw_parts(right, right_length) };
+    let Some(mut joined) = room_for(left.len().saturating_add(right.len())) else {
+        eprintln!("error: the program ran out of memory");
+        exit(FAILURE)
+    };
+    joined.extend_from_slice(left);
+    joined.extend_from_slice(right);
+    // SAFETY: the caller promises that there is room for a text.
+    unsafe { result.write(Text::new(joined)) };
+}
+
+/// Gives a number below, equal to or above zero when the left text comes
+/// before the right one, is equal to it or comes after it.
+///
+/// # Safety
+///
+/// Each address must point to as many bytes as the length after it, which
+/// never change.
+#[no_mangle]
+pub unsafe extern "C" fn kariri_compare(
+    left: *const u8,
+    left_length: usize,
+    right: *const u8,
+    right_length: usize,
+) -> i32 {
+    // SAFETY: the caller promises that these bytes exist and never change.
+    let left = unsafe { std::slice::from_raw_parts(left, left_length) };
+    // SAFETY: as above.
+    let right = unsafe { std::slice::from_raw_parts(right, right_length) };
+    // In UTF-8, the order of the bytes is the order of the characters.
+    match left.cmp(right) {
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Equal => 0,
+        std::cmp::Ordering::Greater => 1,
+    }
+}
+
+/// # Safety
+///
+/// `result` must have room for a text.
+#[no_mangle]
+pub unsafe extern "C" fn kariri_int_to_text(result: *mut Text, value: i64) {
+    // SAFETY: the caller makes the same promise.
+    unsafe { result.write(Text::new(value.to_string().into_bytes())) };
+}
+
+/// # Safety
+///
+/// `result` must have room for a text.
+#[no_mangle]
+pub unsafe extern "C" fn kariri_float_to_text(result: *mut Text, value: f64) {
+    // SAFETY: the caller makes the same promise.
+    unsafe { result.write(Text::new(float_text(value).into_bytes())) };
+}
+
+/// # Safety
+///
+/// `result` must have room for a text.
+#[no_mangle]
+pub unsafe extern "C" fn kariri_bool_to_text(result: *mut Text, value: bool) {
+    // SAFETY: the caller makes the same promise.
+    unsafe { result.write(Text::new(value.to_string().into_bytes())) };
+}
+
+/// An empty list of bytes with this room, if there is enough memory.
+fn room_for(length: usize) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(length).ok()?;
+    Some(bytes)
+}
+
 #[no_mangle]
 pub extern "C" fn kariri_print_int(value: i64) {
-    print_line(&value.to_string());
+    print_line(value.to_string().as_bytes());
 }
 
 #[no_mangle]
 pub extern "C" fn kariri_print_float(value: f64) {
-    print_line(&float_text(value));
+    print_line(float_text(value).as_bytes());
 }
 
 #[no_mangle]
 pub extern "C" fn kariri_print_bool(value: bool) {
-    print_line(&value.to_string());
+    print_line(value.to_string().as_bytes());
 }
 
 /// Ends the program with an error at a line of the source.
@@ -80,8 +195,12 @@ pub extern "C" fn kariri_stop(reason: i32, line: u64, column: u64) -> ! {
 }
 
 /// When nobody reads the output any more, there is nothing left to do.
-fn print_line(text: &str) {
-    if writeln!(std::io::stdout().lock(), "{text}").is_err() {
+fn print_line(text: &[u8]) {
+    let mut output = std::io::stdout().lock();
+    let written = output
+        .write_all(text)
+        .and_then(|()| output.write_all(b"\n"));
+    if written.is_err() {
         exit(FAILURE);
     }
 }
@@ -126,6 +245,45 @@ mod tests {
         assert_eq!(text(0), "a.kri:3:12: the result does not fit in Int");
         assert_eq!(text(1), "a.kri:3:12: division by zero");
         assert_eq!(text(2), "error: the program ran out of stack");
+    }
+
+    #[test]
+    fn a_text_too_large_for_the_memory_has_no_room() {
+        assert!(room_for(usize::MAX).is_none());
+        assert_eq!(room_for(3).map(|bytes| bytes.len()), Some(0));
+    }
+
+    /// Reads what a function of this runtime wrote.
+    fn made(write: impl FnOnce(*mut Text)) -> &'static [u8] {
+        let mut text = Text::new(Vec::new());
+        write(&mut text);
+        // SAFETY: the runtime wrote the text, and never frees its bytes.
+        unsafe { std::slice::from_raw_parts(text.bytes, text.length) }
+    }
+
+    #[test]
+    fn texts_are_made_joined_and_compared() {
+        let (a, b) = ("é".as_bytes(), b"z");
+        let (x, y, m, n) = (a.as_ptr(), b.as_ptr(), a.len(), b.len());
+        // SAFETY: each address comes from a text with the length beside it.
+        let order = |a, m, b, n| unsafe { kariri_compare(a, m, b, n) };
+        assert_eq!(order(x, m, y, n), 1);
+        assert_eq!(order(y, n, x, m), -1);
+        assert_eq!(order(x, m, x, m), 0);
+        // SAFETY: as above, and `made` gives room for a text.
+        let joined = made(|out| unsafe { kariri_join(out, x, m, y, n) });
+        assert_eq!(joined, "éz".as_bytes());
+        // SAFETY: `made` gives room for a text.
+        let int = made(|out| unsafe { kariri_int_to_text(out, -5) });
+        assert_eq!(int, b"-5");
+        // SAFETY: as above.
+        let float = made(|out| unsafe { kariri_float_to_text(out, 2.0) });
+        assert_eq!(float, b"2.0");
+        // SAFETY: as above.
+        let bool = made(|out| unsafe { kariri_bool_to_text(out, true) });
+        assert_eq!(bool, b"true");
+        // SAFETY: the address and the length are of the same text.
+        unsafe { kariri_print_text(x, m) };
     }
 
     #[test]
