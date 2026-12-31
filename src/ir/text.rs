@@ -2,17 +2,34 @@
 
 use super::{
     BinaryOperator, BlockId, Ending, Function, Instruction, Local, LocalId, Operand, Operation,
-    Program, Type, UnaryOperator,
+    Place, Program, Record, RecordId, Type, UnaryOperator,
 };
 use std::fmt::{Display, Formatter, Result};
 
 impl Display for Program {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        for (at, record) in self.records.iter().enumerate() {
+            writeln!(f, "record {} {record}", RecordId(at))?;
+        }
+        if !self.records.is_empty() && !self.functions.is_empty() {
+            writeln!(f)?;
+        }
         for (at, function) in self.functions.iter().enumerate() {
             let gap = if at == 0 { "" } else { "\n" };
             write!(f, "{gap}{function}")?;
         }
         Ok(())
+    }
+}
+
+impl Display for Record {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        let field = |field: &Local| match &field.name {
+            Some(name) => format!("{name}: {}", field.ty),
+            None => field.ty.to_string(),
+        };
+        let fields: Vec<String> = self.fields.iter().map(field).collect();
+        write!(f, "{}({})", self.name, fields.join(", "))
     }
 }
 
@@ -65,11 +82,29 @@ impl Display for Operation {
             Self::Unary(operator, value) => write!(f, "{operator} {value}"),
             Self::Binary(operator, left, right) => write!(f, "{operator} {left}, {right}"),
             Self::Print(value) => write!(f, "print {value}"),
-            Self::Call { function, args } => {
-                let args: Vec<String> = args.iter().map(ToString::to_string).collect();
-                write!(f, "call {function}({})", args.join(", "))
-            }
+            Self::Get(place) => write!(f, "get {place}"),
+            Self::Set(place, value) => write!(f, "set {place} = {value}"),
+            Self::Record { record, fields } => write!(f, "{record}({})", list(fields)),
+            Self::Call { function, args } => write!(f, "call {function}({})", list(args)),
         }
+    }
+}
+
+fn list(operands: &[Operand]) -> String {
+    let operands: Vec<String> = operands.iter().map(ToString::to_string).collect();
+    operands.join(", ")
+}
+
+impl Display for Place {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        write!(f, "{}", self.local)?;
+        self.path.iter().try_for_each(|field| write!(f, ".{field}"))
+    }
+}
+
+impl Display for RecordId {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        write!(f, "r{}", self.0)
     }
 }
 
@@ -120,6 +155,7 @@ impl Display for Type {
             Self::Float => "Float",
             Self::Bool => "Bool",
             Self::Text => "Text",
+            Self::Record(record) => return write!(f, "{record}"),
         })
     }
 }

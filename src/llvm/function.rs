@@ -1,10 +1,11 @@
 //! Writes one function as LLVM text.
 
-use super::{escaped, type_name, Results};
+use super::records::size;
+use super::{escaped, passed_name, type_name, Context};
 use crate::diagnostic::Position;
 use crate::ir::{
-    BinaryOperator, Block, Ending, Function, Instruction, LocalId, Operand, Operation, Type,
-    UnaryOperator,
+    BinaryOperator, Block, Ending, Function, Instruction, LocalId, Operand, Operation, Place,
+    RecordId, Type, UnaryOperator,
 };
 
 /// Why a program stops.
@@ -15,11 +16,15 @@ enum Stop {
     OutOfStack,
 }
 
+/// A function that calls no other one can use this much of the stack without
+/// asking if there is room. The limit has a margin four times larger.
+const SMALL_FRAME: usize = 64 * 1024;
+
 const NOWHERE: Position = Position { line: 0, column: 0 };
 
 pub struct Writer<'a> {
     function: &'a Function,
-    results: &'a Results<'a>,
+    context: &'a Context<'a>,
     text: String,
     /// The texts written in the source, which go outside the function.
     constants: String,
@@ -28,10 +33,10 @@ pub struct Writer<'a> {
 }
 
 impl<'a> Writer<'a> {
-    pub fn new(function: &'a Function, results: &'a Results<'a>) -> Self {
+    pub fn new(function: &'a Function, context: &'a Context<'a>) -> Self {
         Self {
             function,
-            results,
+            context,
             text: String::new(),
             constants: String::new(),
             extra: 0,
@@ -40,9 +45,12 @@ impl<'a> Writer<'a> {
 
     pub fn write(mut self, attributes: &str) -> String {
         let types = self.function.locals.iter().map(|local| type_name(local.ty));
-        let types: Vec<&str> = types.collect();
-        let params = types.iter().take(self.function.params).enumerate();
-        let params: Vec<String> = params.map(|(at, ty)| format!("{ty} %p{at}")).collect();
+        let types: Vec<String> = types.collect();
+        let params = self.function.locals.iter().take(self.function.params);
+        let params = params.enumerate();
+        let params = params.map(|(at, local)| format!("{} %p{at}", passed_name(local.ty)));
+        let place = result_place(self.function.result, "%result");
+        let params: Vec<String> = place.into_iter().chain(params).collect();
         self.text = format!(
             "define internal {} @kri.{}({}) {attributes}{{\nstart:\n",
             result_name(self.function.result),
@@ -55,11 +63,14 @@ impl<'a> Writer<'a> {
         if self.function.locals.iter().any(|l| l.ty == Type::Text) {
             self.line("%text = alloca { ptr, i64 }");
         }
-        for (at, ty) in types.iter().take(self.function.params).enumerate() {
-            self.line(&format!("store {ty} %p{at}, ptr %l{at}"));
+        let sizes = self.function.locals.iter();
+        let frame = sizes.map(|local| size(local.ty, &self.context.sizes)).sum();
+        if frame > SMALL_FRAME || self.function.blocks.iter().any(calls) {
+            self.check_stack(frame);
         }
-        if self.function.blocks.iter().any(calls) {
-            self.check_stack();
+        let params = self.function.locals.iter().take(self.function.params);
+        for (at, local) in params.enumerate() {
+            self.store(local.ty, &format!("%p{at}"), &format!("%l{at}"));
         }
         self.line("br label %b0");
         for (at, block) in self.function.blocks.iter().enumerate() {
@@ -112,12 +123,13 @@ impl<'a> Writer<'a> {
         self.text.push_str(&format!("go{number}:\n"));
     }
 
-    /// A function that calls no other one fits in the margin of the limit.
-    fn check_stack(&mut self) {
+    /// Stops the program if the locals, of `frame` bytes, pass the limit.
+    fn check_stack(&mut self, frame: usize) {
         let here = self.value("call ptr @llvm.frameaddress.p0(i32 0)");
         let here = self.value(&format!("ptrtoint ptr {here} to i64"));
         let limit = self.value("load i64, ptr @kariri_stack_limit");
-        let is_over = self.value(&format!("icmp ult i64 {here}, {limit}"));
+        let lowest = self.value(&format!("add i64 {limit}, {frame}"));
+        let is_over = self.value(&format!("icmp ult i64 {here}, {lowest}"));
         self.stop_if(&is_over, Stop::OutOfStack, NOWHERE);
     }
 
@@ -131,16 +143,53 @@ impl<'a> Writer<'a> {
             Operation::Binary(operator, left, right) => {
                 Some(self.binary(*operator, *left, *right, position))
             }
-            Operation::Call { function, args } => self.call(function, args),
+            Operation::Call { function, args } => self.call(function, args, instruction.target),
+            Operation::Record { fields, .. } => {
+                self.record(fields, instruction.target);
+                None
+            }
+            Operation::Get(place) => {
+                let (ty, address) = self.place(place);
+                Some(self.load(ty, &address))
+            }
+            Operation::Set(place, value) => {
+                self.set(place, *value);
+                None
+            }
             Operation::Print(value) => {
                 self.print(*value);
                 None
             }
         };
         if let (Some(LocalId(target)), Some(result)) = (instruction.target, result) {
-            let ty = type_name(self.type_of(Operand::Local(LocalId(target))));
-            self.line(&format!("store {ty} {result}, ptr %l{target}"));
+            let ty = self.type_of(Operand::Local(LocalId(target)));
+            self.store(ty, &result, &format!("%l{target}"));
         }
+    }
+
+    /// Puts a value in a place.
+    fn store(&mut self, ty: Type, value: &str, address: &str) {
+        let name = type_name(ty);
+        self.line(&if let Type::Record(_) = ty {
+            let size = format!("ptrtoint (ptr getelementptr ({name}, ptr null, i32 1) to i64)");
+            format!("call void @llvm.memcpy.p0.p0.i64(ptr {address}, ptr {value}, i64 {size}, i1 false)")
+        } else {
+            format!("store {name} {value}, ptr {address}")
+        });
+    }
+
+    /// Gives the value in a place, which is the address itself for a record.
+    fn load(&mut self, ty: Type, address: &str) -> String {
+        if let Type::Record(_) = ty {
+            return address.to_string();
+        }
+        self.value(&format!("load {}, ptr {address}", type_name(ty)))
+    }
+
+    fn set(&mut self, place: &Place, value: Operand) {
+        let value = self.operand(value);
+        let (ty, address) = self.place(place);
+        self.store(ty, &value, &address);
     }
 
     fn type_of(&self, operand: Operand) -> Type {
@@ -159,8 +208,7 @@ impl<'a> Writer<'a> {
         match operand {
             // A text never changes, so a copy can share its bytes.
             Operand::Local(LocalId(at)) | Operand::Copy(LocalId(at)) => {
-                let ty = type_name(self.type_of(operand));
-                self.value(&format!("load {ty}, ptr %l{at}"))
+                self.load(self.type_of(operand), &format!("%l{at}"))
             }
             Operand::Int(value) => value.to_string(),
             // The bits of the number, because decimal digits could round it.
@@ -175,9 +223,7 @@ impl<'a> Writer<'a> {
         match (operator, ty) {
             (UnaryOperator::Not, _) => self.value(&format!("xor i1 {value}, true")),
             (UnaryOperator::Negate, Type::Float) => self.value(&format!("fneg double {value}")),
-            (UnaryOperator::Negate, Type::Int | Type::Bool | Type::Text) => {
-                self.checked("ssub", "0", &value, position)
-            }
+            (UnaryOperator::Negate, _) => self.checked("ssub", "0", &value, position),
         }
     }
 
@@ -195,6 +241,9 @@ impl<'a> Writer<'a> {
             return self.text_binary(operator, &left, &right);
         }
         if !operator.is_arithmetic() {
+            if let Type::Record(record) = ty {
+                return self.record_binary(operator, record, &left, &right);
+            }
             let comparison = comparison(operator, ty);
             return self.value(&format!("{comparison} {} {left}, {right}", type_name(ty)));
         }
@@ -244,8 +293,53 @@ impl<'a> Writer<'a> {
             Type::Int => self.new_text("int_to_text", &format!("i64 {value}")),
             Type::Float => self.new_text("float_to_text", &format!("double {value}")),
             Type::Bool => self.new_text("bool_to_text", &format!("i1 zeroext {value}")),
-            Type::Text => value,
+            // The verifier has refused a record here.
+            Type::Text | Type::Record(_) => value,
         }
+    }
+
+    /// Writes each field in its place in the target.
+    fn record(&mut self, fields: &[Operand], target: Option<LocalId>) {
+        let Some(local) = target else {
+            return;
+        };
+        for (field, value) in fields.iter().enumerate() {
+            let path = vec![field];
+            self.set(&Place { local, path }, *value);
+        }
+    }
+
+    /// The type and the address of a field.
+    fn place(&mut self, place: &Place) -> (Type, String) {
+        let LocalId(local) = place.local;
+        let mut ty = self.type_of(Operand::Local(place.local));
+        let first = type_name(ty);
+        let mut path = String::new();
+        for field in &place.path {
+            path.push_str(&format!(", i32 {field}"));
+            if let Type::Record(RecordId(at)) = ty {
+                let record = self.context.records.get(at);
+                let found = record.and_then(|record| record.fields.get(*field));
+                ty = found.map_or(ty, |field| field.ty);
+            }
+        }
+        let address = format!("getelementptr inbounds {first}, ptr %l{local}, i32 0{path}");
+        (ty, self.value(&address))
+    }
+
+    fn record_binary(
+        &mut self,
+        operator: BinaryOperator,
+        record: RecordId,
+        left: &str,
+        right: &str,
+    ) -> String {
+        let same = format!("call i1 @equal.{record}(ptr {left}, ptr {right})");
+        let same = self.value(&same);
+        if operator == BinaryOperator::NotEqual {
+            return self.value(&format!("xor i1 {same}, true"));
+        }
+        same
     }
 
     /// Texts are in the order of their characters in Unicode.
@@ -280,20 +374,24 @@ impl<'a> Writer<'a> {
         self.value(&format!("{name} i64 {left}, {right}"))
     }
 
-    /// Gives the result, if the function has one.
-    fn call(&mut self, name: &str, args: &[Operand]) -> Option<String> {
-        let mut written = Vec::new();
+    /// Gives the result, if the function has one and did not write it in the
+    /// target itself.
+    fn call(&mut self, name: &str, args: &[Operand], target: Option<LocalId>) -> Option<String> {
+        let result = self.context.results.get(name).copied().flatten();
+        let target = target.map_or(String::new(), |LocalId(at)| format!("%l{at}"));
+        let place = result_place(result, &target);
+        let gives_value = result.is_some() && place.is_none();
+        let mut written = Vec::from_iter(place);
         for arg in args {
-            let ty = type_name(self.type_of(*arg));
+            let ty = passed_name(self.type_of(*arg));
             written.push(format!("{ty} {}", self.operand(*arg)));
         }
-        let result = self.results.get(name).copied().flatten();
         let call = format!(
             "call {} @kri.{name}({})",
             result_name(result),
             written.join(", ")
         );
-        if result.is_some() {
+        if gives_value {
             return Some(self.value(&call));
         }
         self.line(&call);
@@ -308,6 +406,8 @@ impl<'a> Writer<'a> {
             Type::Float => format!("call void @kariri_print_float(double {value})"),
             Type::Bool => format!("call void @kariri_print_bool(i1 zeroext {value})"),
             Type::Text => format!("call void @kariri_print_text({})", self.parts(&value)),
+            // The verifier has refused it.
+            Type::Record(_) => return,
         };
         self.line(&line);
     }
@@ -325,8 +425,14 @@ impl<'a> Writer<'a> {
             }
             Ending::Return(None) => "ret void".to_string(),
             Ending::Return(Some(value)) => {
-                let ty = type_name(self.type_of(*value));
-                format!("ret {ty} {}", self.operand(*value))
+                let ty = self.type_of(*value);
+                let value = self.operand(*value);
+                if let Type::Record(_) = ty {
+                    self.store(ty, &value, "%result");
+                    "ret void".to_string()
+                } else {
+                    format!("ret {} {value}", type_name(ty))
+                }
             }
         };
         self.line(&line);
@@ -338,8 +444,20 @@ fn calls(block: &Block) -> bool {
     operations.any(|operation| matches!(operation, Operation::Call { .. }))
 }
 
-fn result_name(result: Option<Type>) -> &'static str {
-    result.map_or("void", type_name)
+/// What a function gives back by itself.
+fn result_name(result: Option<Type>) -> String {
+    match result {
+        None | Some(Type::Record(_)) => "void".to_string(),
+        Some(ty) => type_name(ty),
+    }
+}
+
+/// The parameter with the address where the function writes a record.
+fn result_place(result: Option<Type>, address: &str) -> Option<String> {
+    match result {
+        Some(Type::Record(_)) => Some(format!("ptr {address}")),
+        _ => None,
+    }
 }
 
 fn float_arithmetic(operator: BinaryOperator) -> &'static str {

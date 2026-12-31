@@ -205,6 +205,88 @@ fn numbers_become_the_text_that_print_shows() {
     );
 }
 
+#[test]
+fn records_are_values() {
+    writes(
+        "records",
+        "type Point = { x: Int, y: Int = x * 2 }
+         type Line = { name: Str, from: Point, to: Point = Point(x: 9), width: Float = 0.5 }
+         fn moved(line: Line, by: Int) -> Line {
+           var out = line
+           out.to.x += by
+           out.from = Point(y: 1, x: by)
+           out.name += \"'\"
+           out
+         }
+         fn show(line: Line) {
+           print(line.name + \" \" + line.from.x.to_str() + \" \" + line.from.y.to_str())
+           print(line.to.x.to_str() + \" \" + line.to.y.to_str() + \" \" + line.width.to_str())
+         }
+         fn main() {
+           let a = Line(from: Point(x: 1), name: \"a\")
+           show(moved(a, 5))
+           show(a)
+           print(moved(a, 3).to.x)
+           var p = a.from
+           print(p.x + if true { p.x = 40\np.x } else { 0 })
+         }",
+        "a' 5 1\n14 18 0.5\na 1 2\n9 18 0.5\n12\n41\n",
+    );
+}
+
+#[test]
+fn records_are_equal_when_every_field_is() {
+    shows(
+        "equal",
+        "type In = { text: Str, ok: Bool }
+         type Out = { number: Float, inner: In, count: Int }
+         fn new(text: Str = \"a\", ok: Bool = true, number: Float = 1.0, count: Int = 1) -> Out {
+           Out(number, inner: In(text, ok), count)
+         }
+         fn main() {
+           let a = new()
+           print(a == new(text: \"\" + \"a\"))
+           print(a != new())
+           print(a == new(text: \"b\"))
+           print(a == new(ok: false))
+           print(a == new(number: 2.0))
+           print(a == new(count: 2))
+           print(a != new(count: 2))
+           print(new(number: 0.0 / 0.0) == new(number: 0.0 / 0.0))
+         }",
+        "true false false false false false true false",
+    );
+}
+
+/// Each call takes 16 KB or more, which must count against the limit.
+#[test]
+fn large_records_never_pass_the_end_of_the_stack() {
+    let list = |field: fn(usize) -> String| (0..1_000).map(field).collect::<Vec<_>>().join(", ");
+    let fields = list(|n| format!("f{n}: Int"));
+    let values = list(|n| format!("f{n}: n + {n}"));
+    let source = format!(
+        "type Big = {{ {fields} }}
+         fn new(n: Int) -> Big {{ Big({values}) }}
+         fn last(big: Big) -> Int {{
+           var a = big\na.f0 += 1\nvar b = a\nb.f1 += a.f0\nvar c = b\nc.f2 += b.f1
+           var d = c\nd.f3 += c.f2\nvar e = d\ne.f4 += d.f3\nvar f = e\nf.f5 += e.f4
+           var g = f\ng.f6 += f.f5\nvar h = g\nh.f7 += g.f6\nvar i = h\ni.f999 += h.f7
+           if a == i {{ 0 }} else {{ i.f999 }}
+         }}
+         fn down(big: Big, n: Int) -> Int {{
+           if n == 0 {{ return last(big) }}
+           var next = big
+           next.f999 += 1
+           down(next, n - 1) + if next == big {{ 1 }} else {{ 0 }}
+         }}
+         fn main() {{ print(down(new(0), 100))\nprint(down(new(0), 1000000)) }}"
+    );
+    // The last field, one for each call, and then 1 and all numbers up to 7.
+    let shown = format!("{}\n", 999 + 100 + 1 + 28);
+    let error = "error: the program ran out of stack\n";
+    stops("large", &source, &shown, error);
+}
+
 /// By character, so a capital comes before a small letter, and an accent after.
 #[test]
 fn texts_have_an_order() {

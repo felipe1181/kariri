@@ -87,7 +87,8 @@ b4:
 | `Money` | `Int`, in millionths of a dollar | 2.20 |
 | `Duration`, `Time` | `Int`, in microseconds. `Time` counts from 1970 in UTC | 2.20 |
 | Text | Own memory. UTF-8 that never changes, so copies can share it | 2.4 |
-| Records, lists | Own memory | 2.22, 2.23 |
+| Records | Own memory. One place for each field, in the order they are declared | 2.22 |
+| Lists | Own memory | 2.23 |
 | Variants, `T?`, `T!` | A number that says which case it is, and its values | 2.5 |
 
 ### Arithmetic
@@ -106,16 +107,24 @@ b4:
 
 21. Before a back end receives the IR, a verifier confirms that every block named exists, that every local has a value on all paths before it is read, that the types of each instruction agree, and that each one that can stop has a position.
 
+### Records
+
+22. A program lists its records before its functions, as in `record r0 Point(x: Int, y: Int)`. A record can hold only those listed before it.
+23. `r0(1, 2)` builds a record. `get %1.0` copies one field and `set %1.0 = 3` changes it, without a copy of the rest. A path such as `%1.0.2` goes into a record inside another.
+24. Two records are equal when each field is. A `Float` that is not a number is different from itself, and so is the record that has it.
+
 ## Errors
 
-- **Something that cannot run yet**, such as `table` before stage 3: `` `table` cannot run yet ``, at its position, with the help "`kariri check` already verifies it". This holds even if nothing uses the declaration. A `type` gives no code, and `test` blocks are not part of the program.
+- **Something that cannot run yet**, such as `table` before stage 3: `` `table` cannot run yet ``, at its position, with the help "`kariri check` already verifies it". This holds even if nothing uses the declaration. A `type` gives code only for the default values of a record, and `test` blocks are not part of the program.
 - **The program is too large:** `the program is too large`, with the help "divide it into smaller programs".
+- **A record is too large:** ``the record `Line` is too large``, with the limits below.
 - **The verifier refuses the IR:** `the compiler made a mistake in the function sum_to: %3 is read before it has a value`, and a request to report it. The program does not run.
 
 ## Safety and limits
 
 - Lowering goes only as deep as the parser allows, so it cannot exhaust the stack.
 - Each piece of source is lowered once. A short call can still stand for many default values, so a program has at most 1,000,000 locals, instructions and arguments.
+- Records live in the stack. One has at most 1,000 values, with those of the records inside it, and at most 100 records one inside the other. A record that holds itself never fits.
 - Lowering a program that the checker accepted never crashes the compiler. A case that was forgotten gives the first error above.
 
 ## Done when

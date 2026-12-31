@@ -3,8 +3,8 @@
 //! better than running a wrong program.
 
 use super::{
-    BinaryOperator, Block, BlockId, Ending, Function, Instruction, LocalId, Operand, Operation,
-    Program, Type, UnaryOperator,
+    BinaryOperator, Block, BlockId, Ending, Function, Instruction, Local, LocalId, Operand,
+    Operation, Place, Program, Record, RecordId, Type, UnaryOperator,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,6 +18,15 @@ pub struct Broken {
 type Result<T> = std::result::Result<T, String>;
 
 pub fn verify(program: &Program) -> std::result::Result<(), Broken> {
+    for (at, record) in program.records.iter().enumerate() {
+        let is_before = |ty| !matches!(ty, Type::Record(RecordId(id)) if id >= at);
+        if !record.fields.iter().all(|field| is_before(field.ty)) {
+            return Err(Broken {
+                function: record.name.clone(),
+                reason: "it holds a record that comes later".to_string(),
+            });
+        }
+    }
     let mut functions = BTreeMap::new();
     for function in &program.functions {
         if functions.insert(function.name.as_str(), function).is_some() {
@@ -28,6 +37,7 @@ pub fn verify(program: &Program) -> std::result::Result<(), Broken> {
         let verifier = Verifier {
             function,
             functions: &functions,
+            records: &program.records,
         };
         verifier
             .function()
@@ -46,6 +56,7 @@ fn broken(function: &Function, reason: String) -> Broken {
 struct Verifier<'a> {
     function: &'a Function,
     functions: &'a BTreeMap<&'a str, &'a Function>,
+    records: &'a [Record],
 }
 
 impl Verifier<'_> {
@@ -85,10 +96,24 @@ impl Verifier<'_> {
             Operation::Use(value) => self.operand(*value).map(Some),
             Operation::Text(_) => Ok(Some(Type::Text)),
             Operation::ToText(value) => {
-                agree(self.operand(*value)? != Type::Text)?;
+                let ty = self.operand(*value)?;
+                agree(is_number(ty) || ty == Type::Bool)?;
                 Ok(Some(Type::Text))
             }
-            Operation::Print(value) => self.operand(*value).map(|_| None),
+            Operation::Print(value) => {
+                let ty = self.operand(*value)?;
+                agree(!matches!(ty, Type::Record(_)))?;
+                Ok(None)
+            }
+            Operation::Record { record, fields } => {
+                self.each_fits(fields, &self.record(*record)?.fields)?;
+                Ok(Some(Type::Record(*record)))
+            }
+            Operation::Get(place) => self.place(place).map(Some),
+            Operation::Set(place, value) => {
+                agree(self.place(place)? == self.operand(*value)?)?;
+                Ok(None)
+            }
             Operation::Unary(operator, value) => {
                 let ty = self.operand(*value)?;
                 agree(match operator {
@@ -106,13 +131,38 @@ impl Verifier<'_> {
                 let Some(called) = self.functions.get(function.as_str()) else {
                     return Err("there is no such function".to_string());
                 };
-                agree(args.len() == called.params)?;
-                for (arg, param) in args.iter().zip(&called.locals) {
-                    agree(self.operand(*arg)? == param.ty)?;
-                }
+                self.each_fits(args, called.locals.get(..called.params).unwrap_or_default())?;
                 Ok(called.result)
             }
         }
+    }
+
+    /// Confirms that there is one value for each slot, with its type.
+    fn each_fits(&self, values: &[Operand], slots: &[Local]) -> Result<()> {
+        agree(values.len() == slots.len())?;
+        for (value, slot) in values.iter().zip(slots) {
+            agree(self.operand(*value)? == slot.ty)?;
+        }
+        Ok(())
+    }
+
+    fn record(&self, id: RecordId) -> Result<&Record> {
+        let record = self.records.get(id.0);
+        record.ok_or_else(|| format!("there is no {id}"))
+    }
+
+    fn place(&self, place: &Place) -> Result<Type> {
+        let mut ty = self.local(place.local)?;
+        for at in &place.path {
+            let Type::Record(record) = ty else {
+                return Err("only a record has fields".to_string());
+            };
+            let field = self.record(record)?.fields.get(*at);
+            ty = field
+                .ok_or_else(|| format!("{record} has no field {at}"))?
+                .ty;
+        }
+        Ok(ty)
     }
 
     fn ending(&self, ending: &Ending) -> Result<()> {
@@ -288,7 +338,15 @@ impl Usage {
                     usage.read(*left);
                     usage.read(*right);
                 }
-                Operation::Call { args, .. } => args.iter().for_each(|arg| usage.read(*arg)),
+                Operation::Call { args: values, .. } | Operation::Record { fields: values, .. } => {
+                    values.iter().for_each(|value| usage.read(*value));
+                }
+                // The other fields need a value too.
+                Operation::Get(place) => usage.read(Operand::Copy(place.local)),
+                Operation::Set(place, value) => {
+                    usage.read(Operand::Copy(place.local));
+                    usage.read(*value);
+                }
             }
             usage.assigns.extend(instruction.target);
         }
@@ -323,7 +381,8 @@ fn binary_result(operator: BinaryOperator, ty: Type) -> Result<Type> {
         agree(is_number(ty) || joins)?;
         return Ok(ty);
     }
-    agree(ty != Type::Bool || operator.is_equality())?;
+    let has_order = is_number(ty) || ty == Type::Text;
+    agree(has_order || operator.is_equality())?;
     Ok(Type::Bool)
 }
 
@@ -340,6 +399,9 @@ fn can_stop(operation: &Operation, result: Option<Type>) -> bool {
         | Operation::Text(_)
         | Operation::ToText(_)
         | Operation::Print(_)
+        | Operation::Record { .. }
+        | Operation::Get(_)
+        | Operation::Set(..)
         | Operation::Call { .. } => false,
     };
     is_arithmetic && result == Some(Type::Int)

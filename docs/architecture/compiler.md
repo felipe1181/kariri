@@ -25,7 +25,7 @@ flowchart TB
 | Lexer | Splits the text into tokens and tracks brackets, so that a line break inside `( )` is ignored | Works |
 | Parser | Builds the syntax tree and stops at the first error | Works |
 | Type checker | Resolves names, infers types and requires absences and failures to be handled. Each declaration reports its first error | Works |
-| Intermediate representation | Writes every decision about meaning once, so that every step after it agrees. Later steps on it remove copies, choose stack or arena, and turn waiting tasks into state machines. See its [spec](../../specs/0012-intermediate-representation.md) | Works for functions, `Int`, `Float`, `Bool`, text, `if` and loops. `kariri run` and `kariri build` use it |
+| Intermediate representation | Writes every decision about meaning once, so that every step after it agrees. Later steps on it remove copies, choose stack or arena, and turn waiting tasks into state machines. See its [spec](../../specs/0012-intermediate-representation.md) | Works for functions, `Int`, `Float`, `Bool`, text, records, `if` and loops. `kariri run` and `kariri build` use it |
 | LLVM | The compiler writes LLVM text, and `clang` turns it into machine code. The runtime goes inside each program | Works with what the step above covers |
 
 `kariri run` and `kariri build` use the same path, with fewer or more optimizations. The reasons for using only LLVM are in [decision 11](../decisions.md#11-only-llvm-through-its-text-format-and-clang).

@@ -69,15 +69,10 @@ impl<'a> Lowerer<'a> {
 
     fn assign(&mut self, target: &'a Expr, operator: Symbol, value: &'a Expr) -> Result<()> {
         let position = target.position;
-        let ExprKind::Name(name) = &target.kind else {
-            return Err(cannot_run_yet(position, "a change to part of a value"));
-        };
-        let local = self.variable(name, position)?;
         let operator = match operator {
             Symbol::Assign => {
                 let value = self.compute(value)?;
-                self.store(local, value);
-                return Ok(());
+                return self.change(target, value);
             }
             Symbol::PlusAssign => Symbol::Plus,
             Symbol::MinusAssign => Symbol::Minus,
@@ -86,7 +81,27 @@ impl<'a> Lowerer<'a> {
             _ => return Err(mistake(position, "this does not assign")),
         };
         let result = self.binary(target, operator, value)?;
-        self.store(local, result);
+        self.change(target, result)
+    }
+
+    /// Gives a new value to a variable or to a field of a record in one.
+    fn change(&mut self, target: &'a Expr, value: Computed) -> Result<()> {
+        let position = target.position;
+        match &target.kind {
+            ExprKind::Name(name) => {
+                let local = self.variable(name, position)?;
+                self.store(local, value);
+            }
+            ExprKind::Field { .. } => {
+                let Some(ty) = self.ty(target.id, position)? else {
+                    return Err(mistake(position, "a field has no value"));
+                };
+                let value = self.keep(value, ty);
+                let place = self.place(target)?;
+                self.builder.emit(None, Operation::Set(place, value), None);
+            }
+            _ => return Err(cannot_run_yet(position, "a change to part of a value")),
+        }
         Ok(())
     }
 

@@ -1,10 +1,12 @@
 //! Lowers expressions.
 
-use super::{cannot_run_yet, default_name, mistake, Label, Lowerer};
+use super::{cannot_run_yet, default_name, mistake, record_owner, Label, Lowerer};
 use crate::ast::{Argument, Block, Expr, ExprKind};
+use crate::check::signature::Signature;
+use crate::check::ty::Ty;
 use crate::check::Meaning;
 use crate::diagnostic::{Position, Result};
-use crate::ir::{BinaryOperator, Ending, LocalId, Operand, Operation, Type, UnaryOperator};
+use crate::ir::{BinaryOperator, Ending, LocalId, Operand, Operation, Place, Type, UnaryOperator};
 use crate::token::Symbol;
 
 /// The result of an expression, before it has a place to stay.
@@ -79,6 +81,10 @@ impl<'a> Lowerer<'a> {
                 right,
             } => self.binary(left, *operator, right),
             ExprKind::Call { callee, args } => self.call(callee, args),
+            ExprKind::Field { safe: false, .. } => {
+                let place = self.place(expr)?;
+                Ok(Computed::Operation(Operation::Get(place), None))
+            }
             ExprKind::Block(block) => {
                 let value = self.block(block)?;
                 Ok(value.map_or(Computed::Nothing, Computed::Operand))
@@ -253,6 +259,51 @@ impl<'a> Lowerer<'a> {
         self.builder.goto(after);
     }
 
+    /// Finds where a value is, without copying the record that holds it.
+    pub(super) fn place(&mut self, expr: &'a Expr) -> Result<Place> {
+        let position = expr.position;
+        match &expr.kind {
+            ExprKind::Field {
+                value,
+                name,
+                safe: false,
+            } => {
+                let at = self.field_position(value, name)?;
+                let mut place = self.place(value)?;
+                place.path.push(at);
+                Ok(place)
+            }
+            _ => {
+                let value = self.operand(expr)?;
+                let Some(ty) = self.ty(expr.id, position)? else {
+                    return Err(mistake(position, "a value is missing"));
+                };
+                let local = match value.local() {
+                    Some(local) => local,
+                    // Only code that never runs gives a constant here.
+                    None => self.builder.local(None, ty),
+                };
+                Ok(Place {
+                    local,
+                    path: Vec::new(),
+                })
+            }
+        }
+    }
+
+    /// The position of a field in the record that has it.
+    fn field_position(&self, owner: &Expr, name: &str) -> Result<usize> {
+        let record = match self.facts.ty(owner.id) {
+            Some(Ty::Named(record)) => self.facts.record(record),
+            _ => None,
+        };
+        let Some(record) = record else {
+            return Err(cannot_run_yet(owner.position, &format!("`.{name}`")));
+        };
+        let at = record.params.iter().position(|param| param.name == name);
+        at.ok_or_else(|| mistake(owner.position, "a field was not declared"))
+    }
+
     fn call(&mut self, callee: &'a Expr, args: &'a [Argument]) -> Result<Computed> {
         let position = callee.position;
         let name = match &callee.kind {
@@ -270,20 +321,48 @@ impl<'a> Lowerer<'a> {
             self.builder.emit(None, Operation::Print(value), None);
             return Ok(Computed::Nothing);
         }
-        if meaning != Some(&Meaning::Function) {
-            return Err(cannot_run_yet(position, &format!("`{name}`")));
+        match meaning {
+            Some(Meaning::Function) => self.call_function(position, name, args),
+            Some(Meaning::Constructor) => self.construct(position, name, args),
+            _ => Err(cannot_run_yet(position, &format!("`{name}`"))),
         }
-        let args = self.arguments(position, name, args)?;
-        let call = Operation::Call {
-            function: name.clone(),
-            args,
+    }
+
+    fn call_function(
+        &mut self,
+        position: Position,
+        name: &str,
+        args: &'a [Argument],
+    ) -> Result<Computed> {
+        let Some(signature) = self.facts.function(name) else {
+            return Err(mistake(position, "a function has no signature"));
         };
-        let signature = self.facts.function(name);
-        if signature.is_some_and(|s| s.result == crate::check::ty::Ty::Unit) {
+        let call = Operation::Call {
+            function: name.to_string(),
+            args: self.arguments(position, name, signature, args)?,
+        };
+        if signature.result == Ty::Unit {
             self.builder.emit(None, call, None);
             return Ok(Computed::Nothing);
         }
         Ok(Computed::Operation(call, None))
+    }
+
+    fn construct(
+        &mut self,
+        position: Position,
+        name: &str,
+        args: &'a [Argument],
+    ) -> Result<Computed> {
+        let Some(signature) = self.facts.record(name) else {
+            return Err(cannot_run_yet(position, &format!("`{name}`")));
+        };
+        let Type::Record(record) = self.types.of(&signature.result, position)? else {
+            return Err(mistake(position, "this does not build a record"));
+        };
+        let fields = self.arguments(position, &record_owner(name), signature, args)?;
+        let build = Operation::Record { record, fields };
+        Ok(Computed::Operation(build, None))
     }
 
     fn text_of(&mut self, value: &'a Expr) -> Result<Computed> {
@@ -298,15 +377,14 @@ impl<'a> Lowerer<'a> {
 
     /// Lowers the arguments in the order they are written, and gives them in
     /// the order of the parameters, with the default values that are missing.
+    /// `owner` is who has those default values.
     fn arguments(
         &mut self,
         position: Position,
-        name: &str,
+        owner: &str,
+        signature: &Signature,
         args: &'a [Argument],
     ) -> Result<Vec<Operand>> {
-        let Some(signature) = self.facts.function(name) else {
-            return Err(mistake(position, "a function has no signature"));
-        };
         let mut given: Vec<Option<Operand>> = vec![None; signature.params.len()];
         let last_change = args.iter().rposition(|arg| !is_simple(&arg.value));
         for (at, arg) in args.iter().enumerate() {
@@ -326,10 +404,10 @@ impl<'a> Lowerer<'a> {
                 None => {
                     self.check_size(position)?;
                     let default = Operation::Call {
-                        function: default_name(name, &param.name),
+                        function: default_name(owner, &param.name),
                         args: complete.clone(),
                     };
-                    let ty = super::ir_type(&param.ty, position)?;
+                    let ty = self.types.of(&param.ty, position)?;
                     self.keep(Computed::Operation(default, None), ty)
                 }
             };
@@ -341,6 +419,9 @@ impl<'a> Lowerer<'a> {
 
 /// Whether running the expression can change no variable.
 fn is_simple(expr: &Expr) -> bool {
+    if let ExprKind::Field { value, .. } = &expr.kind {
+        return is_simple(value);
+    }
     matches!(
         expr.kind,
         ExprKind::Name(_)

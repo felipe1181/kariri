@@ -11,8 +11,20 @@ pub use verify::{verify, Broken};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
+    /// Each one can hold only those before it.
+    pub records: Vec<Record>,
     pub functions: Vec<Function>,
 }
+
+/// Values kept together, each in a place of its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Record {
+    pub name: String,
+    pub fields: Vec<Local>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RecordId(pub usize);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Function {
@@ -35,12 +47,13 @@ pub enum Type {
     Bool,
     /// UTF-8 text that never changes.
     Text,
+    Record(RecordId),
 }
 
 impl Type {
-    /// Whether a value keeps something in memory beyond its own place.
+    /// Whether a value can keep something in memory beyond its own place.
     pub fn owns_memory(self) -> bool {
-        self == Self::Text
+        matches!(self, Self::Text | Self::Record(_))
     }
 }
 
@@ -57,6 +70,14 @@ pub struct LocalId(pub usize);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BlockId(pub usize);
+
+/// A field of a record in a local, or a field of that field, and so on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub local: LocalId,
+    /// The position of each field in its record.
+    pub path: Vec<usize>,
+}
 
 /// Instructions that run in order, and where to go after them.
 #[derive(Debug, Clone, PartialEq)]
@@ -89,6 +110,15 @@ pub enum Operation {
         function: String,
         args: Vec<Operand>,
     },
+    /// Builds a record from the values of its fields, in order.
+    Record {
+        record: RecordId,
+        fields: Vec<Operand>,
+    },
+    /// Copies a field.
+    Get(Place),
+    /// Changes a field and keeps the others.
+    Set(Place, Operand),
     /// Writes the value and a line break to the standard output.
     Print(Operand),
 }

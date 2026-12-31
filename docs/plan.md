@@ -30,7 +30,7 @@ These two tracks rarely touch the same files:
 | Language | Intermediate representation, code generation | `src/check/` and new compiler modules |
 | Tools and quality | Formatter, JSON output, guide, fuzzing, benchmarks, CI | `src/main.rs`, `src/format/`, `fuzz/`, `.github/` |
 
-**A good start today:** one person takes 2.22 and then 2.23, which bring records and lists to programs that run. The other takes 1.10, which is small and shows how the front end works, and then 1.7 and 1.9.
+**A good start today:** one person takes 2.23, which brings lists to programs that run. The other takes 1.10, which is small and shows how the front end works, and then 1.7 and 1.9.
 
 ## Stage 1. Tested syntax
 
@@ -104,7 +104,7 @@ Activities in green are done.
 | 2.19 | Members of lists, maps and text, such as `map`, `sort` and `split` | L | 2.18 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.20 | `Money`, `Duration` and `Time` | M | 2.3 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.21 | Verify the intermediate representation before a back end receives it | S | 2.2 | Done | felipe1181 | [0012](../specs/0012-intermediate-representation.md) |
-| 2.22 | Records: create, read and change fields | M | 2.4 | Free | | [0005](../specs/0005-native-binary.md) |
+| 2.22 | Records: create, read and change fields | M | 2.4 | Done | felipe1181 | [0005](../specs/0005-native-binary.md) |
 | 2.23 | Lists: create, change and go through, with verified access | M | 2.22 | Free | | [0005](../specs/0005-native-binary.md) |
 
 The way to the first program that runs:
@@ -122,7 +122,7 @@ flowchart LR
   b19 --> b9
 
   classDef done fill:#d9f2e3,stroke:#2f855a,color:#1a202c
-  class b1,b2,b3,b4,b7,b16,b17,b21 done
+  class b1,b2,b3,b4,b7,b16,b17,b21,b22 done
 ```
 
 ## Stage 3. Service

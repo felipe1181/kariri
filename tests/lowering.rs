@@ -332,6 +332,84 @@ fn texts_are_copied_joined_and_compared() {
     );
 }
 
+/// A field is read and changed in its place, without a copy of the record.
+#[test]
+fn records_are_built_read_and_changed() {
+    gives(
+        "type Line = { from: Point, name: Str }
+         type Point = { x: Int, y: Int = x + 1 }
+         fn f(line: Line) -> Int {
+           var moved = line
+           moved.from.x += 2
+           moved.from = Point(x: moved.from.y)
+           moved.from.x
+         }",
+        "record r0 Point(x: Int, y: Int)
+         record r1 Line(from: r0, name: Text)
+
+         fn Point.new.y(%0 x: Int) -> Int
+         %1: Int
+         b0:
+         %1 = add %0, 1 @2:42
+         return %1
+
+         fn f(%0 line: r1) -> Int
+         %1 moved: r1
+         %2: Int
+         %3: Int
+         %4: Int
+         %5: Int
+         %6: r0
+         %7: Int
+         b0:
+         %1 = copy %0
+         %2 = get %1.0.0
+         %3 = add %2, 2 @5:12
+         set %1.0.0 = %3
+         %4 = get %1.0.1
+         %5 = call Point.new.y(%4)
+         %6 = r0(%4, %5)
+         set %1.0 = copy %6
+         %7 = get %1.0.0
+         return %7",
+    );
+}
+
+/// Records live in the stack, so their size has a limit.
+#[test]
+fn a_record_has_a_largest_size() {
+    let fields = |count: usize| {
+        let fields: Vec<String> = (0..count).map(|n| format!("f{n}: Int")).collect();
+        format!("type A = {{ {} }}\nfn f(a: A) {{ }}", fields.join(", "))
+    };
+    assert!(try_lower(&fields(1_000)).is_ok());
+    let error = "2:6: the record `A` is too large";
+    assert!(try_lower(&fields(1_001)).unwrap_err().contains(error));
+
+    // Each record has two of the one before, so the last has 2^40 values.
+    let mut doubles = "type A0 = { x: Int }\n".to_string();
+    // Each record has only the one before, but they go very deep.
+    let mut deep = doubles.clone();
+    for n in 1..=40 {
+        let last = n - 1;
+        doubles += &format!("type A{n} = {{ a: A{last}, b: A{last} }}\n");
+    }
+    for n in 1..=20_000 {
+        deep += &format!("type A{n} = {{ a: A{} }}\n", n - 1);
+    }
+    for source in [
+        doubles + "fn f(a: A40) { }",
+        deep.clone() + "fn f(a: A100) { }",
+        deep.clone() + "fn f(a: A20000) { }",
+        "type A = { a: A }\nfn f(a: A) { }".to_string(),
+    ] {
+        let error = try_lower(&source).unwrap_err();
+        assert!(error.contains("is too large"), "{error}");
+        assert!(error.contains("1,000 values"), "{error}");
+    }
+    assert!(try_lower(&(deep + "fn f(a: A99) { }")).is_ok());
+}
+
 #[test]
 fn what_cannot_run_yet_says_so() {
     for (source, message) in [
@@ -358,6 +436,15 @@ fn what_cannot_run_yet_says_so() {
         (
             "fn f() -> Int { match 1 { _ => 2 } }",
             "`match` cannot run yet",
+        ),
+        ("fn f(a: Str) -> Int { a.len }", "`.len` cannot run yet"),
+        (
+            "table T { id: Id }\nfn f(a: T) { }",
+            "a value of type T cannot run yet",
+        ),
+        (
+            "type P = { a: Int, b: Time = now() }",
+            "`now` cannot run yet",
         ),
         ("fn f() { let a = 2s }", "a duration cannot run yet"),
         ("fn f() { let a = 2 usd }", "money cannot run yet"),

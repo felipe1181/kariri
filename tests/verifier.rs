@@ -3,7 +3,7 @@
 use kariri::diagnostic::Position;
 use kariri::ir::{
     verify, BinaryOperator, Block, BlockId, Ending, Function, Instruction, Local, LocalId, Operand,
-    Operation, Program, Type, UnaryOperator,
+    Operation, Place, Program, Record, RecordId, Type, UnaryOperator,
 };
 
 const X: Operand = Operand::Local(LocalId(0));
@@ -52,7 +52,11 @@ fn choose(then: usize, otherwise: usize) -> Ending {
 /// The reason to refuse a program with this one function.
 fn refusal(function: Function) -> String {
     let functions = vec![function];
-    verify(&Program { functions }).map_or_else(|broken| broken.reason, |()| "accepted".into())
+    let program = Program {
+        records: Vec::new(),
+        functions,
+    };
+    verify(&program).map_or_else(|broken| broken.reason, |()| "accepted".into())
 }
 
 fn one(operation: Operation) -> String {
@@ -223,6 +227,123 @@ fn texts_accept_only_what_they_can_do() {
     assert!(refusal(unset).contains("does not fit"));
 }
 
+/// The record `r0` has an `Int` and a text. `r1` has an `r0`.
+fn records() -> Vec<Record> {
+    let record = |name: &str, types: &[Type]| Record {
+        name: name.to_string(),
+        fields: types
+            .iter()
+            .map(|ty| Local {
+                name: None,
+                ty: *ty,
+            })
+            .collect(),
+    };
+    let inner = Type::Record(RecordId(0));
+    vec![
+        record("Inner", &[Type::Int, Type::Text]),
+        record("Outer", &[inner]),
+    ]
+}
+
+/// Tries one operation where `%0` is an `r1`.
+fn with_records(operation: Operation, result: Option<Type>) -> String {
+    let mut instruction = set(operation);
+    instruction.target = instruction.target.filter(|_| result.is_some());
+    let mut written = function(vec![block(vec![instruction], RETURN)]);
+    written.locals[0].ty = Type::Record(RecordId(1));
+    written.locals[1].ty = result.unwrap_or(Type::Int);
+    let program = Program {
+        records: records(),
+        functions: vec![written],
+    };
+    verify(&program).map_or_else(|broken| broken.reason, |()| "accepted".into())
+}
+
+#[test]
+fn records_have_the_fields_they_declare() {
+    let (inner, outer) = (RecordId(0), RecordId(1));
+    let all = Operand::Copy(LocalId(0));
+    let one = Operand::Int(1);
+    let at = |path: &[usize]| Place {
+        local: LocalId(0),
+        path: path.to_vec(),
+    };
+    let build = |record, fields: &[Operand]| Operation::Record {
+        record,
+        fields: fields.to_vec(),
+    };
+    let equal = |operator| Operation::Binary(operator, all, all);
+    let wrong = "the types do not agree";
+    let int = Some(Type::Int);
+    for (operation, result, expected) in [
+        (Operation::Get(at(&[0, 0])), int, "accepted"),
+        (Operation::Get(at(&[0, 1])), int, "does not fit"),
+        (Operation::Get(at(&[0, 1])), Some(Type::Text), "accepted"),
+        (
+            Operation::Get(at(&[])),
+            Some(Type::Record(outer)),
+            "accepted",
+        ),
+        (Operation::Get(at(&[1])), int, "r1 has no field 1"),
+        (
+            Operation::Get(at(&[0, 0, 0])),
+            int,
+            "only a record has fields",
+        ),
+        (Operation::Set(at(&[0, 0]), one), None, "accepted"),
+        (Operation::Set(at(&[0, 1]), one), None, wrong),
+        (build(inner, &[one]), Some(Type::Record(inner)), wrong),
+        (build(inner, &[one, one]), Some(Type::Record(inner)), wrong),
+        (build(outer, &[all]), Some(Type::Record(outer)), wrong),
+        (build(RecordId(2), &[]), int, "there is no r2"),
+        (equal(BinaryOperator::Equal), Some(Type::Bool), "accepted"),
+        (equal(BinaryOperator::Less), Some(Type::Bool), wrong),
+        (equal(BinaryOperator::Add), Some(Type::Record(outer)), wrong),
+        (Operation::Print(all), None, wrong),
+        (Operation::ToText(all), Some(Type::Text), wrong),
+    ] {
+        let found = with_records(operation.clone(), result);
+        assert!(found.contains(expected), "{operation}: {found}");
+    }
+}
+
+/// Otherwise a record could hold itself, and have no end.
+#[test]
+fn a_record_holds_only_those_before_it() {
+    let mut records = records();
+    records.reverse();
+    let functions = Vec::new();
+    let broken = verify(&Program { records, functions }).unwrap_err();
+    assert_eq!(broken.function, "Outer");
+    assert_eq!(broken.reason, "it holds a record that comes later");
+}
+
+/// A change to one field needs the others to have a value.
+#[test]
+fn a_record_needs_a_value_before_a_field_changes() {
+    let place = || Place {
+        local: LocalId(1),
+        path: vec![0],
+    };
+    for operation in [
+        Operation::Get(place()),
+        Operation::Set(place(), Operand::Int(1)),
+    ] {
+        let mut instruction = set(operation);
+        let reads = matches!(instruction.operation, Operation::Get(_));
+        instruction.target = reads.then_some(LocalId(0));
+        let mut written = function(vec![block(vec![instruction], RETURN)]);
+        written.locals[1].ty = Type::Record(RecordId(0));
+        let program = Program {
+            records: records(),
+            functions: vec![written],
+        };
+        let reason = verify(&program).unwrap_err().reason;
+        assert_eq!(reason, "%1 is read before it has a value");
+    }
+}
+
 #[test]
 fn what_can_stop_needs_a_position() {
     for operation in [
@@ -243,6 +364,10 @@ fn what_can_stop_needs_a_position() {
 fn a_name_belongs_to_one_function() {
     let same = || function(vec![block(vec![], RETURN)]);
     let functions = vec![same(), same()];
-    let broken = verify(&Program { functions }).unwrap_err();
+    let broken = verify(&Program {
+        records: Vec::new(),
+        functions,
+    })
+    .unwrap_err();
     assert_eq!(broken.reason, "its name is used twice");
 }
