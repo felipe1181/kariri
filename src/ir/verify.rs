@@ -3,8 +3,8 @@
 //! better than running a wrong program.
 
 use super::{
-    BinaryOperator, Block, BlockId, Ending, Function, Instruction, Local, LocalId, Operand,
-    Operation, Place, Program, Record, RecordId, Type, UnaryOperator,
+    BinaryOperator, Block, BlockId, Ending, Function, Instruction, ListId, Local, LocalId, Operand,
+    Operation, Place, Program, Record, RecordId, Step, Type, UnaryOperator,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -38,6 +38,7 @@ pub fn verify(program: &Program) -> std::result::Result<(), Broken> {
             function,
             functions: &functions,
             records: &program.records,
+            lists: &program.lists,
         };
         verifier
             .function()
@@ -57,6 +58,7 @@ struct Verifier<'a> {
     function: &'a Function,
     functions: &'a BTreeMap<&'a str, &'a Function>,
     records: &'a [Record],
+    lists: &'a [Type],
 }
 
 impl Verifier<'_> {
@@ -102,14 +104,31 @@ impl Verifier<'_> {
             }
             Operation::Print(value) => {
                 let ty = self.operand(*value)?;
-                agree(!matches!(ty, Type::Record(_)))?;
+                agree(is_number(ty) || matches!(ty, Type::Bool | Type::Text))?;
                 Ok(None)
             }
             Operation::Record { record, fields } => {
                 self.each_fits(fields, &self.record(*record)?.fields)?;
                 Ok(Some(Type::Record(*record)))
             }
+            Operation::List { list, items } => {
+                self.each_is(items, self.item(*list)?)?;
+                Ok(Some(Type::List(*list)))
+            }
+            Operation::Range { list, first, end } => {
+                agree(self.item(*list)? == Type::Int)?;
+                self.each_is(&[*first, *end], Type::Int)?;
+                Ok(Some(Type::List(*list)))
+            }
             Operation::Get(place) => self.place(place).map(Some),
+            Operation::Length(place) => {
+                self.item_of(self.place(place)?)?;
+                Ok(Some(Type::Int))
+            }
+            Operation::Push(place, value) => {
+                self.each_is(&[*value], self.item_of(self.place(place)?)?)?;
+                Ok(None)
+            }
             Operation::Set(place, value) => {
                 agree(self.place(place)? == self.operand(*value)?)?;
                 Ok(None)
@@ -146,6 +165,33 @@ impl Verifier<'_> {
         Ok(())
     }
 
+    fn each_is(&self, values: &[Operand], ty: Type) -> Result<()> {
+        let mut values = values.iter();
+        values.try_for_each(|value| agree(self.operand(*value)? == ty))
+    }
+
+    /// The type of the items of a kind of list.
+    fn item(&self, id: ListId) -> Result<Type> {
+        let item = self.lists.get(id.0).copied();
+        item.ok_or_else(|| format!("there is no {id}"))
+    }
+
+    fn item_of(&self, ty: Type) -> Result<Type> {
+        match ty {
+            Type::List(list) => self.item(list),
+            _ => Err("only a list has items".to_string()),
+        }
+    }
+
+    fn field_of(&self, ty: Type, at: usize) -> Result<Type> {
+        let Type::Record(record) = ty else {
+            return Err("only a record has fields".to_string());
+        };
+        let field = self.record(record)?.fields.get(at);
+        let field = field.ok_or_else(|| format!("{record} has no field {at}"))?;
+        Ok(field.ty)
+    }
+
     fn record(&self, id: RecordId) -> Result<&Record> {
         let record = self.records.get(id.0);
         record.ok_or_else(|| format!("there is no {id}"))
@@ -153,14 +199,14 @@ impl Verifier<'_> {
 
     fn place(&self, place: &Place) -> Result<Type> {
         let mut ty = self.local(place.local)?;
-        for at in &place.path {
-            let Type::Record(record) = ty else {
-                return Err("only a record has fields".to_string());
+        for step in &place.path {
+            ty = match step {
+                Step::Field(at) => self.field_of(ty, *at)?,
+                Step::Item(at) => {
+                    self.each_is(&[*at], Type::Int)?;
+                    self.item_of(ty)?
+                }
             };
-            let field = self.record(record)?.fields.get(*at);
-            ty = field
-                .ok_or_else(|| format!("{record} has no field {at}"))?
-                .ty;
         }
         Ok(ty)
     }
@@ -334,17 +380,23 @@ impl Usage {
                 | Operation::ToText(value)
                 | Operation::Print(value)
                 | Operation::Unary(_, value) => usage.read(*value),
-                Operation::Binary(_, left, right) => {
+                Operation::Binary(_, left, right)
+                | Operation::Range {
+                    first: left,
+                    end: right,
+                    ..
+                } => {
                     usage.read(*left);
                     usage.read(*right);
                 }
-                Operation::Call { args: values, .. } | Operation::Record { fields: values, .. } => {
+                Operation::Call { args: values, .. }
+                | Operation::List { items: values, .. }
+                | Operation::Record { fields: values, .. } => {
                     values.iter().for_each(|value| usage.read(*value));
                 }
-                // The other fields need a value too.
-                Operation::Get(place) => usage.read(Operand::Copy(place.local)),
-                Operation::Set(place, value) => {
-                    usage.read(Operand::Copy(place.local));
+                Operation::Get(place) | Operation::Length(place) => usage.reach(place),
+                Operation::Set(place, value) | Operation::Push(place, value) => {
+                    usage.reach(place);
                     usage.read(*value);
                 }
             }
@@ -356,6 +408,16 @@ impl Usage {
             Ending::Goto(_) | Ending::Return(None) => {}
         }
         usage
+    }
+
+    /// Even a change needs a value there, for the parts that stay the same.
+    fn reach(&mut self, place: &Place) {
+        self.read(Operand::Copy(place.local));
+        for step in &place.path {
+            if let Step::Item(at) = step {
+                self.read(*at);
+            }
+        }
     }
 
     fn read(&mut self, operand: Operand) {
@@ -377,7 +439,8 @@ fn agree(types_agree: bool) -> Result<()> {
 /// The type of an operation on two values of a type.
 fn binary_result(operator: BinaryOperator, ty: Type) -> Result<Type> {
     if operator.is_arithmetic() {
-        let joins = ty == Type::Text && operator == BinaryOperator::Add;
+        let can_join = matches!(ty, Type::Text | Type::List(_));
+        let joins = can_join && operator == BinaryOperator::Add;
         agree(is_number(ty) || joins)?;
         return Ok(ty);
     }
@@ -400,9 +463,13 @@ fn can_stop(operation: &Operation, result: Option<Type>) -> bool {
         | Operation::ToText(_)
         | Operation::Print(_)
         | Operation::Record { .. }
-        | Operation::Get(_)
-        | Operation::Set(..)
+        | Operation::List { .. }
+        | Operation::Range { .. }
         | Operation::Call { .. } => false,
+        Operation::Get(place)
+        | Operation::Set(place, _)
+        | Operation::Length(place)
+        | Operation::Push(place, _) => return place.has_items(),
     };
     is_arithmetic && result == Some(Type::Int)
 }

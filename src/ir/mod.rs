@@ -13,6 +13,8 @@ pub use verify::{verify, Broken};
 pub struct Program {
     /// Each one can hold only those before it.
     pub records: Vec<Record>,
+    /// The type of the items of each kind of list.
+    pub lists: Vec<Type>,
     pub functions: Vec<Function>,
 }
 
@@ -25,6 +27,9 @@ pub struct Record {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RecordId(pub usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ListId(pub usize);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Function {
@@ -48,12 +53,13 @@ pub enum Type {
     /// UTF-8 text that never changes.
     Text,
     Record(RecordId),
+    List(ListId),
 }
 
 impl Type {
     /// Whether a value can keep something in memory beyond its own place.
     pub fn owns_memory(self) -> bool {
-        matches!(self, Self::Text | Self::Record(_))
+        matches!(self, Self::Text | Self::Record(_) | Self::List(_))
     }
 }
 
@@ -71,12 +77,28 @@ pub struct LocalId(pub usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BlockId(pub usize);
 
-/// A field of a record in a local, or a field of that field, and so on.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A local, or a part of its value, or a part of that part, and so on.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Place {
     pub local: LocalId,
-    /// The position of each field in its record.
-    pub path: Vec<usize>,
+    pub path: Vec<Step>,
+}
+
+impl Place {
+    /// Whether it goes through a list, which stops the program when the item
+    /// does not exist.
+    pub fn has_items(&self) -> bool {
+        self.path.iter().any(|step| matches!(step, Step::Item(_)))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Step {
+    /// The field of a record at this position.
+    Field(usize),
+    /// The item of a list at this position, or counted from the end if it is
+    /// below zero.
+    Item(Operand),
 }
 
 /// Instructions that run in order, and where to go after them.
@@ -104,7 +126,8 @@ pub enum Operation {
     /// Writes a number or a `Bool` as `print` shows it, in a new text.
     ToText(Operand),
     Unary(UnaryOperator, Operand),
-    /// Both operands have the same type. `Add` joins two texts in a new one.
+    /// Both operands have the same type. `Add` joins two texts or two lists
+    /// in a new one.
     Binary(BinaryOperator, Operand, Operand),
     Call {
         function: String,
@@ -115,10 +138,25 @@ pub enum Operation {
         record: RecordId,
         fields: Vec<Operand>,
     },
-    /// Copies a field.
+    /// Builds a list from its items.
+    List {
+        list: ListId,
+        items: Vec<Operand>,
+    },
+    /// Builds a list with the numbers from the first to the one before the end.
+    Range {
+        list: ListId,
+        first: Operand,
+        end: Operand,
+    },
+    /// Copies a part of a value.
     Get(Place),
-    /// Changes a field and keeps the others.
+    /// Changes a part of a value and keeps the others.
     Set(Place, Operand),
+    /// Counts the items of a list.
+    Length(Place),
+    /// Adds an item to the end of a list.
+    Push(Place, Operand),
     /// Writes the value and a line break to the standard output.
     Print(Operand),
 }

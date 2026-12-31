@@ -4,10 +4,13 @@
 //! What a program can do beyond arithmetic is in the runtime, in `runtime/`.
 
 mod function;
+mod lists;
+mod places;
 mod records;
 
 use crate::ir::{Program, Record, Type};
 use function::Writer;
+use records::holds_list;
 use std::collections::BTreeMap;
 
 /// The system where the program will run, when LLVM needs to know it.
@@ -33,8 +36,26 @@ struct Context<'a> {
     /// What each function gives back.
     results: BTreeMap<&'a str, Option<Type>>,
     records: &'a [Record],
+    /// The type of the items of each kind of list.
+    lists: &'a [Type],
     /// The bytes that each record takes in the stack.
     sizes: Vec<usize>,
+    /// Whether each record holds a list, by itself or in another record.
+    with_lists: Vec<bool>,
+}
+
+impl Context<'_> {
+    /// The function that marks the lists in a place as shared, or `null` for a
+    /// type that holds none.
+    fn share_name(&self, ty: Type) -> String {
+        match ty {
+            Type::List(_) => "@share.list".to_string(),
+            Type::Record(record) if holds_list(ty, &self.with_lists) => {
+                format!("@share.{record}")
+            }
+            _ => "null".to_string(),
+        }
+    }
 }
 
 /// What the program uses from LLVM and from the runtime.
@@ -66,6 +87,34 @@ define internal i1 @equal.text({ ptr, i64 } %a, { ptr, i64 } %b) {
   %same = icmp eq i32 %order, 0
   ret i1 %same
 }
+
+define internal zeroext i1 @same.int(ptr %a.at, ptr %b.at) {
+  %a = load i64, ptr %a.at
+  %b = load i64, ptr %b.at
+  %same = icmp eq i64 %a, %b
+  ret i1 %same
+}
+
+define internal zeroext i1 @same.float(ptr %a.at, ptr %b.at) {
+  %a = load double, ptr %a.at
+  %b = load double, ptr %b.at
+  %same = fcmp oeq double %a, %b
+  ret i1 %same
+}
+
+define internal zeroext i1 @same.bool(ptr %a.at, ptr %b.at) {
+  %a = load i1, ptr %a.at
+  %b = load i1, ptr %b.at
+  %same = icmp eq i1 %a, %b
+  ret i1 %same
+}
+
+define internal zeroext i1 @same.text(ptr %a.at, ptr %b.at) {
+  %a = load { ptr, i64 }, ptr %a.at
+  %b = load { ptr, i64 }, ptr %b.at
+  %same = call i1 @equal.text({ ptr, i64 } %a, { ptr, i64 } %b)
+  ret i1 %same
+}
 ";
 
 /// Gives the text of a program that starts at its function `main`. Errors
@@ -80,9 +129,13 @@ pub fn write(program: &Program, file: &str, system: System) -> String {
     let context = Context {
         results: functions.map(|f| (f.name.as_str(), f.result)).collect(),
         records: &program.records,
+        lists: &program.lists,
         sizes: records::sizes(&program.records),
+        with_lists: records::with_lists(&program.records),
     };
-    text.push_str(&records::definitions(&program.records));
+    text.push_str(&records::definitions(&context));
+    text.push_str(lists::DEFINITIONS);
+    text.push_str(&lists::definitions(&program.lists));
     for function in &program.functions {
         text.push('\n');
         text.push_str(&Writer::new(function, &context).write(system.attributes()));
@@ -112,7 +165,7 @@ fn escaped(text: &str) -> String {
 fn passed_name(ty: Type) -> String {
     match ty {
         Type::Record(_) => "ptr".to_string(),
-        Type::Int | Type::Float | Type::Bool | Type::Text => type_name(ty),
+        Type::Int | Type::Float | Type::Bool | Type::Text | Type::List(_) => type_name(ty),
     }
 }
 
@@ -125,6 +178,8 @@ fn type_name(ty: Type) -> String {
         // Where the bytes are, and how many.
         Type::Text => "{ ptr, i64 }",
         Type::Record(record) => return format!("%{record}"),
+        // Where its block is.
+        Type::List(_) => "ptr",
     };
     name.to_string()
 }

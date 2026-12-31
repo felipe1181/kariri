@@ -4,7 +4,7 @@ use super::mismatch::{mismatch, unwrapping};
 use super::symbols::nested_tuple;
 use super::ty::Ty;
 use super::{Checker, Want};
-use crate::ast::{Argument, Block, Expr, ExprKind, Path};
+use crate::ast::{Argument, Block, Expr, ExprKind, Path, StmtKind};
 use crate::diagnostic::{Diagnostic, Position, Result};
 use crate::token::{Keyword, Symbol};
 
@@ -16,6 +16,7 @@ impl Checker<'_> {
     pub(super) fn expect(&mut self, expr: &Expr, ty: &Ty) -> Result<Ty> {
         let found = self.value(expr, Some(ty))?;
         if found.fits(ty) {
+            self.complete(expr, wanted_for(&found, ty));
             return Ok(found);
         }
         Err(mismatch(expr.position, ty, &found))
@@ -24,6 +25,46 @@ impl Checker<'_> {
     /// Checks a value. The wanted type is a hint for literals and variants.
     pub(super) fn value(&mut self, expr: &Expr, want: Option<&Ty>) -> Result<Ty> {
         self.expression(expr, Want::Value(want))
+    }
+
+    /// Keeps the type of a value such as `[]`, which only the code around it
+    /// tells, in the value and in the parts that give it.
+    pub(super) fn complete(&mut self, expr: &Expr, ty: &Ty) {
+        let known = self.facts.ty(expr.id);
+        // Code that never ends, such as a `return`, gives no value.
+        let is_open = known.is_some_and(|known| *known != Ty::Never && known.is_incomplete());
+        if !is_open || ty.is_incomplete() {
+            return;
+        }
+        self.facts.set_type(expr.id, ty);
+        match (&expr.kind, ty) {
+            (ExprKind::List(items), Ty::List(item)) => {
+                items.iter().for_each(|value| self.complete(value, item));
+            }
+            (ExprKind::Block(block), _) => self.complete_last(block, ty),
+            (
+                ExprKind::If {
+                    then, otherwise, ..
+                },
+                _,
+            ) => {
+                self.complete_last(then, ty);
+                if let Some(otherwise) = otherwise {
+                    self.complete(otherwise, ty);
+                }
+            }
+            (ExprKind::Binary { left, right, .. }, _) => {
+                self.complete(left, ty);
+                self.complete(right, ty);
+            }
+            _ => {}
+        }
+    }
+
+    fn complete_last(&mut self, block: &Block, ty: &Ty) {
+        if let Some(StmtKind::Expr(last)) = block.last().map(|last| &last.kind) {
+            self.complete(last, ty);
+        }
     }
 
     pub(super) fn expression(&mut self, expr: &Expr, want: Want) -> Result<Ty> {
@@ -197,12 +238,16 @@ impl Checker<'_> {
 
     fn list(&mut self, items: &[Expr], hint: Option<&Ty>) -> Result<Ty> {
         let hint = match hint.map(Ty::core) {
-            Some(Ty::List(item)) => Some(Ty::clone(item)),
+            // An empty list beside this one says nothing about the items.
+            Some(Ty::List(item)) if **item != Ty::Never => Some(Ty::clone(item)),
             _ => None,
         };
         let mut result = Ty::Never;
         for item in items {
             result = self.element(item, result, hint.as_ref())?;
+        }
+        for item in items {
+            self.complete(item, &result);
         }
         Ok(Ty::list(result))
     }
@@ -275,7 +320,10 @@ impl Checker<'_> {
             None => Ok(Ty::Unit),
             Some(otherwise) => {
                 let other = self.branch(otherwise, want)?;
-                self.join(otherwise.position, result, other)
+                let result = self.join(otherwise.position, result, other)?;
+                self.complete_last(then, &result);
+                self.complete(otherwise, &result);
+                Ok(result)
             }
         }
     }
@@ -339,6 +387,16 @@ impl Checker<'_> {
         let result = self.symbols.result(route.result.as_ref(), route.position)?;
         let signature = self.symbols.by_field(&route.params, Ty::fallible(result));
         self.arguments(position, "the route", &signature, args)
+    }
+}
+
+/// The part of a wanted type that a value has by itself. A list is not absent,
+/// even where an absence would be accepted.
+fn wanted_for<'t>(found: &Ty, wanted: &'t Ty) -> &'t Ty {
+    match (found, wanted) {
+        (Ty::Optional(_), Ty::Optional(_)) | (Ty::Fallible(_), Ty::Fallible(_)) => wanted,
+        (_, Ty::Optional(inner) | Ty::Fallible(inner)) => wanted_for(found, inner),
+        _ => wanted,
     }
 }
 

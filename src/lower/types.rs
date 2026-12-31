@@ -4,7 +4,7 @@ use super::{cannot_run_yet, mistake};
 use crate::check::ty::Ty;
 use crate::check::Facts;
 use crate::diagnostic::{Diagnostic, Position, Result};
-use crate::ir::{Local, Record, RecordId, Type};
+use crate::ir::{ListId, Local, Record, RecordId, Type};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -27,6 +27,11 @@ struct Known {
     records: Vec<Record>,
     /// How many values each record has.
     sizes: Vec<usize>,
+    /// Each kind of list, by the type of its items.
+    lists: Vec<(Ty, ListId)>,
+    items: Vec<Type>,
+    /// Lists whose items still need a type.
+    waiting: Vec<(ListId, Ty)>,
 }
 
 impl<'a> Types<'a> {
@@ -37,12 +42,47 @@ impl<'a> Types<'a> {
         }
     }
 
-    pub fn records(self) -> Vec<Record> {
-        self.known.into_inner().records
+    /// Gives the records, and the type of the items of each kind of list.
+    pub fn finish(self) -> (Vec<Record>, Vec<Type>) {
+        let known = self.known.into_inner();
+        (known.records, known.items)
     }
 
     pub fn of(&self, ty: &Ty, position: Position) -> Result<Type> {
-        self.within(ty, position, MAX_DEPTH)
+        let found = self.within(ty, position, MAX_DEPTH)?;
+        // The items of a list come after the type that has the list, because a
+        // record can have a list of itself.
+        while let Some((ListId(at), item)) = self.next_list() {
+            let item = self.within(&item, position, MAX_DEPTH)?;
+            if let Some(place) = self.known.borrow_mut().items.get_mut(at) {
+                *place = item;
+            }
+        }
+        Ok(found)
+    }
+
+    fn next_list(&self) -> Option<(ListId, Ty)> {
+        self.known.borrow_mut().waiting.pop()
+    }
+
+    /// The type of the items of a list that `of` gave.
+    pub fn item(&self, ListId(at): ListId) -> Type {
+        let known = self.known.borrow();
+        known.items.get(at).copied().unwrap_or(Type::Bool)
+    }
+
+    fn list(&self, item: &Ty) -> ListId {
+        let item = without_email(item);
+        let mut known = self.known.borrow_mut();
+        if let Some((_, id)) = known.lists.iter().find(|(known, _)| *known == item) {
+            return *id;
+        }
+        let id = ListId(known.items.len());
+        // Holds the place until `of` finds the type of the items.
+        known.items.push(Type::Bool);
+        known.lists.push((item.clone(), id));
+        known.waiting.push((id, item));
+        id
     }
 
     fn within(&self, ty: &Ty, position: Position, depth: usize) -> Result<Type> {
@@ -54,6 +94,7 @@ impl<'a> Types<'a> {
             Ty::Named(name) if self.facts.record(name).is_some() => {
                 self.record(name, position, depth).map(Type::Record)
             }
+            Ty::List(item) => Ok(Type::List(self.list(item))),
             _ => Err(cannot_run_yet(position, &format!("a value of type {ty}"))),
         }
     }
@@ -96,8 +137,17 @@ impl Known {
     fn size(&self, ty: Type) -> usize {
         match ty {
             Type::Record(RecordId(at)) => self.sizes.get(at).copied().unwrap_or_default(),
-            Type::Int | Type::Float | Type::Bool | Type::Text => 1,
+            Type::Int | Type::Float | Type::Bool | Type::Text | Type::List(_) => 1,
         }
+    }
+}
+
+/// An `Email` is a text like any other here, so both have the same lists.
+fn without_email(item: &Ty) -> Ty {
+    match item {
+        Ty::Email => Ty::Str,
+        Ty::List(item) => Ty::list(without_email(item)),
+        _ => item.clone(),
     }
 }
 

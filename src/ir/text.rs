@@ -1,8 +1,8 @@
 //! Writes the intermediate representation as text, for tests and for people.
 
 use super::{
-    BinaryOperator, BlockId, Ending, Function, Instruction, Local, LocalId, Operand, Operation,
-    Place, Program, Record, RecordId, Type, UnaryOperator,
+    BinaryOperator, BlockId, Ending, Function, Instruction, ListId, Local, LocalId, Operand,
+    Operation, Place, Program, Record, RecordId, Step, Type, UnaryOperator,
 };
 use std::fmt::{Display, Formatter, Result};
 
@@ -11,7 +11,11 @@ impl Display for Program {
         for (at, record) in self.records.iter().enumerate() {
             writeln!(f, "record {} {record}", RecordId(at))?;
         }
-        if !self.records.is_empty() && !self.functions.is_empty() {
+        for (at, item) in self.lists.iter().enumerate() {
+            writeln!(f, "list {} [{item}]", ListId(at))?;
+        }
+        let has_types = !self.records.is_empty() || !self.lists.is_empty();
+        if has_types && !self.functions.is_empty() {
             writeln!(f)?;
         }
         for (at, function) in self.functions.iter().enumerate() {
@@ -84,13 +88,17 @@ impl Display for Operation {
             Self::Print(value) => write!(f, "print {value}"),
             Self::Get(place) => write!(f, "get {place}"),
             Self::Set(place, value) => write!(f, "set {place} = {value}"),
-            Self::Record { record, fields } => write!(f, "{record}({})", list(fields)),
-            Self::Call { function, args } => write!(f, "call {function}({})", list(args)),
+            Self::Length(place) => write!(f, "length {place}"),
+            Self::Push(place, value) => write!(f, "push {place}, {value}"),
+            Self::List { list, items } => write!(f, "{list}[{}]", separated(items)),
+            Self::Range { list, first, end } => write!(f, "{list}[{first}..{end}]"),
+            Self::Record { record, fields } => write!(f, "{record}({})", separated(fields)),
+            Self::Call { function, args } => write!(f, "call {function}({})", separated(args)),
         }
     }
 }
 
-fn list(operands: &[Operand]) -> String {
+fn separated(operands: &[Operand]) -> String {
     let operands: Vec<String> = operands.iter().map(ToString::to_string).collect();
     operands.join(", ")
 }
@@ -98,7 +106,16 @@ fn list(operands: &[Operand]) -> String {
 impl Display for Place {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
         write!(f, "{}", self.local)?;
-        self.path.iter().try_for_each(|field| write!(f, ".{field}"))
+        self.path.iter().try_for_each(|step| match step {
+            Step::Field(field) => write!(f, ".{field}"),
+            Step::Item(at) => write!(f, "[{at}]"),
+        })
+    }
+}
+
+impl Display for ListId {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        write!(f, "l{}", self.0)
     }
 }
 
@@ -156,6 +173,7 @@ impl Display for Type {
             Self::Bool => "Bool",
             Self::Text => "Text",
             Self::Record(record) => return write!(f, "{record}"),
+            Self::List(list) => return write!(f, "{list}"),
         })
     }
 }

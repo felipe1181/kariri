@@ -4,6 +4,8 @@
 //! The compiler calls these functions by name, from the LLVM text that it
 //! writes in `src/llvm/`. A change here must be made there too.
 
+mod list;
+
 use std::io::Write;
 use std::process::exit;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -102,8 +104,7 @@ pub unsafe extern "C" fn kariri_join(
     // SAFETY: as above.
     let right = unsafe { std::slice::from_raw_parts(right, right_length) };
     let Some(mut joined) = room_for(left.len().saturating_add(right.len())) else {
-        eprintln!("error: the program ran out of memory");
-        exit(FAILURE)
+        out_of_memory()
     };
     joined.extend_from_slice(left);
     joined.extend_from_slice(right);
@@ -186,6 +187,25 @@ pub extern "C" fn kariri_print_bool(value: bool) {
     print_line(value.to_string().as_bytes());
 }
 
+fn out_of_memory() -> ! {
+    eprintln!("error: the program ran out of memory");
+    exit(FAILURE)
+}
+
+/// Ends the program because a list has no item at a position.
+#[no_mangle]
+pub extern "C" fn kariri_stop_outside(at: i64, length: i64, line: u64, column: u64) -> ! {
+    let file = FILE.get().map_or("", String::as_str);
+    let message = outside_text(at, length);
+    eprintln!("{file}:{line}:{column}: {message}");
+    exit(FAILURE)
+}
+
+fn outside_text(at: i64, length: i64) -> String {
+    let items = if length == 1 { "item" } else { "items" };
+    format!("position {at} is outside a list of {length} {items}")
+}
+
 /// Ends the program with an error at a line of the source.
 #[no_mangle]
 pub extern "C" fn kariri_stop(reason: i32, line: u64, column: u64) -> ! {
@@ -245,6 +265,14 @@ mod tests {
         assert_eq!(text(0), "a.kri:3:12: the result does not fit in Int");
         assert_eq!(text(1), "a.kri:3:12: division by zero");
         assert_eq!(text(2), "error: the program ran out of stack");
+    }
+
+    #[test]
+    fn a_stop_outside_a_list_says_how_many_items_it_has() {
+        let text = outside_text(5, 3);
+        assert_eq!(text, "position 5 is outside a list of 3 items");
+        let text = outside_text(-2, 1);
+        assert_eq!(text, "position -2 is outside a list of 1 item");
     }
 
     #[test]

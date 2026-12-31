@@ -5,6 +5,7 @@
 
 mod builder;
 mod expressions;
+mod places;
 mod statements;
 mod types;
 
@@ -43,8 +44,12 @@ pub fn lower(items: &[Item], facts: &Facts) -> std::result::Result<Program, Vec<
     if !errors.is_empty() {
         return Err(errors);
     }
-    let records = shared.types.records();
-    let program = Program { records, functions };
+    let (records, lists) = shared.types.finish();
+    let program = Program {
+        records,
+        lists,
+        functions,
+    };
     match verify(&program) {
         Ok(()) => Ok(program),
         Err(broken) => Err(vec![report(items, &broken)]),

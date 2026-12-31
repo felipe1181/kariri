@@ -26,7 +26,10 @@ impl Checker<'_> {
             return self.expect(right, &Ty::Bool);
         }
         let position = left.position;
+        let (first, second) = (left, right);
         let (left, right) = self.operands(left, right)?;
+        self.complete(first, &right);
+        self.complete(second, &left);
         let result = match operator {
             Symbol::Equal | Symbol::NotEqual => {
                 return equality(position, left, right);

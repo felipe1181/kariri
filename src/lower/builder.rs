@@ -57,6 +57,17 @@ impl<'a> Builder<'a> {
         LocalId(self.locals.len() - 1)
     }
 
+    /// Copies a local to a new one, which later changes to the first keep.
+    pub fn apart(&mut self, local: LocalId) -> LocalId {
+        let ty = self
+            .locals
+            .get(local.0)
+            .map_or(Type::Bool, |local| local.ty);
+        let copy = self.local(None, ty);
+        self.assign(copy, self.read(local));
+        copy
+    }
+
     /// Reads a local in the way that its type asks for.
     pub fn read(&self, local: LocalId) -> Operand {
         let found = self.locals.get(local.0);
@@ -79,9 +90,9 @@ impl<'a> Builder<'a> {
         position: Option<Position>,
     ) {
         self.grow(match &operation {
-            Operation::Call { args: values, .. } | Operation::Record { fields: values, .. } => {
-                values.len() + 1
-            }
+            Operation::Call { args: values, .. }
+            | Operation::List { items: values, .. }
+            | Operation::Record { fields: values, .. } => values.len() + 1,
             _ => 1,
         });
         if let Some((_, instructions)) = &mut self.open {

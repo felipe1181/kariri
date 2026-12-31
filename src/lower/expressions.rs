@@ -6,7 +6,7 @@ use crate::check::signature::Signature;
 use crate::check::ty::Ty;
 use crate::check::Meaning;
 use crate::diagnostic::{Position, Result};
-use crate::ir::{BinaryOperator, Ending, LocalId, Operand, Operation, Place, Type, UnaryOperator};
+use crate::ir::{BinaryOperator, Ending, ListId, LocalId, Operand, Operation, Type, UnaryOperator};
 use crate::token::Symbol;
 
 /// The result of an expression, before it has a place to stay.
@@ -76,15 +76,25 @@ impl<'a> Lowerer<'a> {
                 ..
             } => self.answer(expr),
             ExprKind::Binary {
+                operator: Symbol::Range,
+                left,
+                right,
+            } => self.range(expr, left, right),
+            ExprKind::Binary {
                 operator,
                 left,
                 right,
             } => self.binary(left, *operator, right),
             ExprKind::Call { callee, args } => self.call(callee, args),
-            ExprKind::Field { safe: false, .. } => {
-                let place = self.place(expr)?;
-                Ok(Computed::Operation(Operation::Get(place), None))
+            ExprKind::Field {
+                value,
+                name,
+                safe: false,
+            } if name == "len" && matches!(self.facts.ty(value.id), Some(Ty::List(_))) => {
+                self.length(value)
             }
+            ExprKind::Field { safe: false, .. } | ExprKind::Index { .. } => self.get(expr),
+            ExprKind::List(items) => self.list(expr, items),
             ExprKind::Block(block) => {
                 let value = self.block(block)?;
                 Ok(value.map_or(Computed::Nothing, Computed::Operand))
@@ -137,22 +147,71 @@ impl<'a> Lowerer<'a> {
         right: &'a Expr,
     ) -> Result<Computed> {
         let position = left.position;
-        let Some(operator) = binary_operator(operator) else {
-            return Err(cannot_run_yet(position, "a list of numbers"));
-        };
-        let is_int = self.ty(left.id, position)? == Some(Type::Int);
+        let ty = self.ty(left.id, position)?;
+        let (first, second) = self.both(left, right)?;
+        self.combine(position, operator, ty.unwrap_or(Type::Bool), first, second)
+    }
+
+    /// Lowers two operands from left to right.
+    fn both(&mut self, left: &'a Expr, right: &'a Expr) -> Result<(Operand, Operand)> {
         let first = self.operand(left)?;
         let first = if is_simple(right) {
             first
         } else {
             self.settled(first, left)?
         };
-        let second = self.operand(right)?;
-        let can_stop = is_int && operator.is_arithmetic();
+        Ok((first, self.operand(right)?))
+    }
+
+    /// Applies an operator to two values of a type.
+    pub(super) fn combine(
+        &self,
+        position: Position,
+        operator: Symbol,
+        ty: Type,
+        first: Operand,
+        second: Operand,
+    ) -> Result<Computed> {
+        let Some(operator) = binary_operator(operator) else {
+            return Err(mistake(position, "this is not an operator"));
+        };
+        let can_stop = ty == Type::Int && operator.is_arithmetic();
         Ok(Computed::Operation(
             Operation::Binary(operator, first, second),
             can_stop.then_some(position),
         ))
+    }
+
+    fn list(&mut self, expr: &Expr, items: &'a [Expr]) -> Result<Computed> {
+        let list = self.list_id(expr)?;
+        let last_change = items.iter().rposition(|item| !is_simple(item));
+        let mut values = Vec::new();
+        for (at, item) in items.iter().enumerate() {
+            let mut value = self.operand(item)?;
+            if last_change.is_some_and(|last| at < last) {
+                value = self.settled(value, item)?;
+            }
+            values.push(value);
+        }
+        let build = Operation::List {
+            list,
+            items: values,
+        };
+        Ok(Computed::Operation(build, None))
+    }
+
+    fn range(&mut self, expr: &Expr, left: &'a Expr, right: &'a Expr) -> Result<Computed> {
+        let list = self.list_id(expr)?;
+        let (first, end) = self.both(left, right)?;
+        let build = Operation::Range { list, first, end };
+        Ok(Computed::Operation(build, None))
+    }
+
+    fn list_id(&self, expr: &Expr) -> Result<ListId> {
+        match self.ty(expr.id, expr.position)? {
+            Some(Type::List(list)) => Ok(list),
+            _ => Err(mistake(expr.position, "this is not a list")),
+        }
     }
 
     /// Copies the value of a variable that can change before it is used. In
@@ -164,11 +223,9 @@ impl<'a> Lowerer<'a> {
         if !self.mutable.contains(&from) {
             return Ok(value);
         }
-        let Some(ty) = self.ty(expr.id, expr.position)? else {
-            return Ok(value);
-        };
-        let copy = self.builder.local(None, ty);
-        self.builder.assign(copy, value);
+        // Refuses a variable of a type that has no place yet.
+        self.ty(expr.id, expr.position)?;
+        let copy = self.builder.apart(from);
         Ok(self.builder.read(copy))
     }
 
@@ -259,51 +316,6 @@ impl<'a> Lowerer<'a> {
         self.builder.goto(after);
     }
 
-    /// Finds where a value is, without copying the record that holds it.
-    pub(super) fn place(&mut self, expr: &'a Expr) -> Result<Place> {
-        let position = expr.position;
-        match &expr.kind {
-            ExprKind::Field {
-                value,
-                name,
-                safe: false,
-            } => {
-                let at = self.field_position(value, name)?;
-                let mut place = self.place(value)?;
-                place.path.push(at);
-                Ok(place)
-            }
-            _ => {
-                let value = self.operand(expr)?;
-                let Some(ty) = self.ty(expr.id, position)? else {
-                    return Err(mistake(position, "a value is missing"));
-                };
-                let local = match value.local() {
-                    Some(local) => local,
-                    // Only code that never runs gives a constant here.
-                    None => self.builder.local(None, ty),
-                };
-                Ok(Place {
-                    local,
-                    path: Vec::new(),
-                })
-            }
-        }
-    }
-
-    /// The position of a field in the record that has it.
-    fn field_position(&self, owner: &Expr, name: &str) -> Result<usize> {
-        let record = match self.facts.ty(owner.id) {
-            Some(Ty::Named(record)) => self.facts.record(record),
-            _ => None,
-        };
-        let Some(record) = record else {
-            return Err(cannot_run_yet(owner.position, &format!("`.{name}`")));
-        };
-        let at = record.params.iter().position(|param| param.name == name);
-        at.ok_or_else(|| mistake(owner.position, "a field was not declared"))
-    }
-
     fn call(&mut self, callee: &'a Expr, args: &'a [Argument]) -> Result<Computed> {
         let position = callee.position;
         let name = match &callee.kind {
@@ -312,7 +324,7 @@ impl<'a> Lowerer<'a> {
                 value,
                 name,
                 safe: false,
-            } if name == "to_str" => return self.text_of(value),
+            } => return self.method(value, name, args),
             _ => return Err(cannot_run_yet(position, "a method")),
         };
         let meaning = self.facts.meaning(callee.id);
@@ -365,7 +377,7 @@ impl<'a> Lowerer<'a> {
         Ok(Computed::Operation(build, None))
     }
 
-    fn text_of(&mut self, value: &'a Expr) -> Result<Computed> {
+    pub(super) fn text_of(&mut self, value: &'a Expr) -> Result<Computed> {
         let ty = self.ty(value.id, value.position)?;
         let value = self.operand(value)?;
         Ok(if ty == Some(Type::Text) {
@@ -417,19 +429,25 @@ impl<'a> Lowerer<'a> {
     }
 }
 
-/// Whether running the expression can change no variable.
-fn is_simple(expr: &Expr) -> bool {
-    if let ExprKind::Field { value, .. } = &expr.kind {
-        return is_simple(value);
-    }
-    matches!(
-        expr.kind,
+/// Whether running the expression can change no variable. A function that is
+/// called has only copies, so it can't change one either.
+pub(super) fn is_simple(expr: &Expr) -> bool {
+    match &expr.kind {
         ExprKind::Name(_)
-            | ExprKind::Integer(_)
-            | ExprKind::Decimal(_)
-            | ExprKind::Bool(_)
-            | ExprKind::Text(_)
-    )
+        | ExprKind::Integer(_)
+        | ExprKind::Decimal(_)
+        | ExprKind::Bool(_)
+        | ExprKind::Text(_) => true,
+        ExprKind::Field { value, .. } | ExprKind::Unary { value, .. } => is_simple(value),
+        ExprKind::Index { value, index } => is_simple(value) && is_simple(index),
+        ExprKind::Binary { left, right, .. } => is_simple(left) && is_simple(right),
+        ExprKind::List(items) => items.iter().all(is_simple),
+        ExprKind::Call { callee, args } => {
+            let is_function = matches!(callee.kind, ExprKind::Name(_));
+            is_function && args.iter().all(|arg| is_simple(&arg.value))
+        }
+        _ => false,
+    }
 }
 
 fn binary_operator(symbol: Symbol) -> Option<BinaryOperator> {
@@ -455,7 +473,6 @@ fn unsupported(kind: &ExprKind) -> &'static str {
         ExprKind::Duration(_) => "a duration",
         ExprKind::Money(_) => "money",
         ExprKind::None => "`none`",
-        ExprKind::List(_) | ExprKind::Index { .. } => "a list",
         ExprKind::Map(_) => "a map",
         ExprKind::Tuple(_) => "a tuple",
         ExprKind::Field { .. } => "a field",

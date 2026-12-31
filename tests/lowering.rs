@@ -375,6 +375,97 @@ fn records_are_built_read_and_changed() {
     );
 }
 
+/// An item is read and changed in its place, without a copy of the list.
+#[test]
+fn lists_are_built_read_and_changed() {
+    gives(
+        "type P = { x: Int, near: [P] }
+         fn f(ps: [P], n: Int) -> Int {
+           var all = ps
+           all[f(ps, 1)].x = 1
+           all.push(all[n - 1])
+           all[0].near = []
+           all.len + ((1..n) + [n]).len
+         }",
+        "record r0 P(x: Int, near: l0)
+         list l0 [r0]
+         list l1 [Int]
+
+         fn f(%0 ps: l0, %1 n: Int) -> Int
+         %2 all: l0
+         %3: Int
+         %4: Int
+         %5: r0
+         %6: l0
+         %7: Int
+         %8: l1
+         %9: l1
+         %10: l1
+         %11: Int
+         %12: Int
+         b0:
+         %2 = copy %0
+         %3 = call f(copy %0, 1)
+         set %2[%3].0 = 1 @4:12
+         %4 = sub %1, 1 @5:25
+         %5 = get %2[%4] @5:21
+         push %2, copy %5
+         %6 = l0[]
+         set %2[0].1 = copy %6 @6:12
+         %7 = length %2
+         %8 = l1[1..%1]
+         %9 = l1[%1]
+         %10 = add copy %8, copy %9
+         %11 = length %10
+         %12 = add %7, %11 @7:12
+         return %12",
+    );
+}
+
+/// The list is copied before the loop, which then visits the items it had.
+#[test]
+fn a_loop_goes_through_a_copy_of_the_list() {
+    gives(
+        "fn f(list: [Int]) { for x in list { } }",
+        "list l0 [Int]
+
+         fn f(%0 list: l0)
+         %1: l0
+         %2: Int
+         %3: Int
+         %4: Bool
+         %5 x: Int
+         b0:
+         %1 = copy %0
+         %2 = length %1
+         %3 = 0
+         goto b1
+         b1:
+         %4 = less %3, %2
+         if %4 goto b2 else b4
+         b2:
+         %5 = get %1[%3] @1:30
+         goto b3
+         b3:
+         %3 = add %3, 1 @1:30
+         goto b1
+         b4:
+         return",
+    );
+}
+
+/// Only code that can change a variable makes a copy of it first.
+#[test]
+fn a_list_is_copied_only_when_it_can_change_on_the_way() {
+    let copies = |index: &str| {
+        let source = format!("fn f(n: Int) -> Int {{\nvar a = [1]\na[{index}] }}");
+        let text = try_lower(&source).unwrap();
+        text.matches("= copy").count()
+    };
+    assert_eq!(copies("n + a[-n]"), 0);
+    assert_eq!(copies("if n > 0 { a = [2]\n1 } else { 0 }"), 1);
+}
+
 /// Records live in the stack, so their size has a limit.
 #[test]
 fn a_record_has_a_largest_size() {
@@ -425,14 +516,15 @@ fn what_cannot_run_yet_says_so() {
             "fn f() -> Int! { 1 }",
             "a value of type Int! cannot run yet",
         ),
-        ("fn f() { let a = [1] }", "a list cannot run yet"),
+        ("fn f() { let a = [1].first }", "`.first` cannot run yet"),
+        ("fn f() { let a = [1].sort() }", "`.sort()` cannot run yet"),
         (
-            "fn f() { let a = 1..2 }",
-            "a list of numbers cannot run yet",
+            "fn f(a: Str) { let b = a[0] }",
+            "an item of this value cannot",
         ),
-        ("fn f() { for i in [1] { } }", "`for` over a list cannot"),
+        ("fn f(a: [Id]) { }", "a value of type Id cannot run yet"),
         ("fn f() { let (a, b) = (1, 2) }", "a tuple cannot run yet"),
-        ("fn f() -> Float { 2.0.sqrt() }", "a method cannot run yet"),
+        ("fn f() -> Float { 2.0.sqrt() }", "`.sqrt()` cannot run yet"),
         (
             "fn f() -> Int { match 1 { _ => 2 } }",
             "`match` cannot run yet",
@@ -505,6 +597,13 @@ fn f(n: Int, ok: Bool) -> Float {
   while x > 9 || ok { x /= 2 break }
   if g(n) > 3 { return -x }
   x
+}
+type T = { x: Int, ts: [T] = [] }
+fn h(a: [T], n: Int) -> [[Int]] {
+  var b = a + [T(x: 1)]
+  for t in b { if t.x > n { b[n].ts.push(t) } }
+  b[-1].ts[0].x += b.len
+  if b == a { [[], [1]] } else { [1..n] }
 }"
     .replace(" break", "\nbreak")];
     for entry in fs::read_dir("examples").unwrap() {

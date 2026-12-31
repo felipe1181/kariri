@@ -308,6 +308,182 @@ fn texts_have_an_order() {
 }
 
 #[test]
+fn a_list_is_a_value() {
+    shows(
+        "lists",
+        "type Box = { name: Str, tags: [Str] = [] }
+         fn longer(list: [Int]) -> [Int] {
+           var new = list\nnew.push(9)\nnew
+         }
+         fn main() {
+           var a = [1, 2, 3]
+           let b = a
+           a[0] = 10\na[-1] += 5\na.push(4)
+           print(a == [10, 2, 8, 4])\nprint(b == [1, 2, 3])
+           print(longer(b).len)\nprint(b.len)
+           var rows = [[1], [2, 3]]
+           let before = rows
+           rows[1][0] = 7\nrows[0].push(5)
+           print(before == [[1], [2, 3]])\nprint(rows == [[1, 5], [7, 3]])
+           var box = Box(name: \"a\")
+           let old = box
+           box.tags.push(\"x\")\nbox.tags.push(box.name + \"y\")
+           print(old.tags.len)\nprint(box.tags[1])
+           var boxes = [box, old]
+           let joined = boxes + boxes
+           boxes[0].tags[0] = \"new\"
+           print(box.tags[0])\nprint(boxes[0].tags[0])\nprint(joined[2].tags[0])
+           rows.push(rows[0])\nrows[2][0] = 0
+           print(rows[0][0])
+         }",
+        "true true 4 3 true true 0 ay x new x 1",
+    );
+}
+
+/// A record can hold a list of itself, and the same list can be in many places.
+#[test]
+fn a_tree_is_a_value() {
+    shows(
+        "tree",
+        "type Node = { id: Int, kids: [Node] }
+         fn main() {
+           var node = Node(id: 1, kids: [])
+           for id in 2..5 { node = Node(id: id, kids: [node, node]) }
+           let old = node
+           node.kids[0].kids[1].id = 99
+           print(old == node)
+           print(old.kids[0].kids[1].id)
+           print(node.kids[0].kids[1].id)
+           print(node.kids[1].kids[1].id)
+         }",
+        "false 2 99 2",
+    );
+}
+
+#[test]
+fn an_empty_list_takes_the_type_around_it() {
+    shows(
+        "empty",
+        "fn nothing() -> [Int] { [] }
+         fn pick(ok: Bool) -> [Int] { if ok { [] } else { [1] } }
+         fn early(n: Int) -> [Str] { if n > 0 { return [] } else { return [\"a\"] } }
+         fn count(emails: [Email] = []) -> Int { emails.len }
+         fn main() {
+           var a = [1]
+           a = []
+           print(a == [])\nprint([] == a)\nprint([[], [1]] == [[1], []])
+           print(nothing() == pick(true))\nprint(pick(false).len)
+           print(early(1).len + early(0).len)\nprint(count())
+           a += [1, 2]\na += []
+           print(a + [] == [1, 2])
+           var rows: [[Float]] = [[], []]
+           rows[0].push(1.5)
+           print(rows[0][0])\nprint(rows[1].len)
+         }",
+        "true true false true 1 1 0 true 1.5 0",
+    );
+}
+
+#[test]
+fn a_loop_visits_the_items_that_the_list_had() {
+    shows(
+        "visits",
+        "fn main() {
+           var a = [1, 2, 3]
+           for x in a {
+             if x == 2 { continue }
+             a.push(x)\na[2] = 7
+             print(x)
+           }
+           print(a == [1, 2, 7, 1, 3])
+           for x in a { if x == 7 { break }\nprint(x) }
+           for word in [\"a\", \"b\"] { print(word) }
+           print((0..3) + [9] == [0, 1, 2, 9])
+           print((5..2).len)\nprint((3..6)[2])
+         }",
+        "1 3 true 1 2 a b true 0 5",
+    );
+}
+
+/// What a position or a value changes on the way does not reach what was
+/// already read.
+#[test]
+fn the_parts_of_a_change_run_from_left_to_right() {
+    shows(
+        "parts",
+        "fn say(n: Int) -> Int { print(n)\nn }
+         fn main() {
+           var rows = [[0, 0], [0, 0]]
+           rows[say(1)][say(0)] = say(7)
+           rows[say(-1)][0] += say(1)
+           print(rows[1][0])
+           var i = 0
+           var list = [5, 6]
+           let seen = [i, if true { i = 1\ni } else { 0 }, i]
+           print(seen == [0, 1, 1])
+           print(list[if true { list = [8, 9, 10]\n1 } else { 0 }])
+           list[i] = if true { i = 0\n4 } else { 0 }
+           print(list == [8, 4, 10])
+           print([1.5, 2.0] == [1.5, 2.5])\nprint([true, false] == [true, false])
+         }",
+        "1 0 7 -1 1 8 true 6 true false true",
+    );
+}
+
+#[test]
+fn a_position_outside_a_list_stops_the_program() {
+    for (name, code, message) in [
+        (
+            "after",
+            "list[3]",
+            "position 3 is outside a list of 3 items",
+        ),
+        (
+            "first",
+            "list[-4]",
+            "position -4 is outside a list of 3 items",
+        ),
+        ("one", "[1][1]", "position 1 is outside a list of 1 item"),
+        (
+            "far",
+            "list[far]",
+            "position -9223372036854775808 is outside a list of 3 items",
+        ),
+    ] {
+        let source = format!(
+            "fn main() {{\nlet far = -9223372036854775807 - 1\nlet list = [1, 2, 3]\n\
+             print(list[-3])\nprint({code}) }}"
+        );
+        let output = run(name, &source);
+        assert_eq!(text(&output.stdout), "1\n");
+        let error = text(&output.stderr);
+        let place = error.strip_prefix(&format!("{name}.kri:5:"));
+        let (_, found) = place.and_then(|place| place.split_once(": ")).unwrap();
+        assert_eq!(found.trim_end(), message);
+        assert_eq!(output.status.code(), Some(1));
+    }
+    let change = "fn main() {\nvar a = [1, 2]\na[2] = 3 }";
+    let error = "change.kri:3:1: position 2 is outside a list of 2 items\n";
+    stops("change", change, "", error);
+}
+
+#[test]
+fn a_list_without_enough_memory_or_stack_stops_the_program() {
+    let huge = "fn main() { let end = 9223372036854775807\nlet a = (0..end) }";
+    let error = "error: the program ran out of memory\n";
+    stops("huge", huge, "", error);
+    let chain = "type Node = { kids: [Node] }
+         fn chain() -> Node {
+           var node = Node(kids: [])
+           for i in 0..2000000 { node = Node(kids: [node]) }
+           node
+         }
+         fn main() { print(chain() == chain()) }";
+    let error = "error: the program ran out of stack\n";
+    stops("chain", chain, "", error);
+}
+
+#[test]
 fn an_error_stops_the_program_at_its_place() {
     let smallest = "let low = -9223372036854775807 - 1\n";
     let big = "let big = 9223372036854775807\n";
@@ -390,8 +566,8 @@ fn a_program_that_cannot_start_says_why() {
         ("syntax", "fn main( { }", "syntax.kri:1:10: expected"),
         (
             "later",
-            "fn main() { let a = [1] }",
-            "a list cannot run yet",
+            "fn main() { let a = [1].sort() }",
+            "`.sort()` cannot run yet",
         ),
         ("unit", "fn main() -> Unit! { }", "Unit! cannot run yet"),
     ] {

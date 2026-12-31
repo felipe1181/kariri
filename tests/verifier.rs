@@ -2,8 +2,8 @@
 
 use kariri::diagnostic::Position;
 use kariri::ir::{
-    verify, BinaryOperator, Block, BlockId, Ending, Function, Instruction, Local, LocalId, Operand,
-    Operation, Place, Program, Record, RecordId, Type, UnaryOperator,
+    verify, BinaryOperator, Block, BlockId, Ending, Function, Instruction, ListId, Local, LocalId,
+    Operand, Operation, Place, Program, Record, RecordId, Step, Type, UnaryOperator,
 };
 
 const X: Operand = Operand::Local(LocalId(0));
@@ -54,6 +54,7 @@ fn refusal(function: Function) -> String {
     let functions = vec![function];
     let program = Program {
         records: Vec::new(),
+        lists: Vec::new(),
         functions,
     };
     verify(&program).map_or_else(|broken| broken.reason, |()| "accepted".into())
@@ -246,15 +247,26 @@ fn records() -> Vec<Record> {
     ]
 }
 
+/// `l0` holds numbers and `l1` holds records.
+fn lists() -> Vec<Type> {
+    vec![Type::Int, Type::Record(RecordId(0))]
+}
+
 /// Tries one operation where `%0` is an `r1`.
 fn with_records(operation: Operation, result: Option<Type>) -> String {
+    with(Type::Record(RecordId(1)), operation, result)
+}
+
+/// Tries one operation where `%0` has this type.
+fn with(ty: Type, operation: Operation, result: Option<Type>) -> String {
     let mut instruction = set(operation);
     instruction.target = instruction.target.filter(|_| result.is_some());
     let mut written = function(vec![block(vec![instruction], RETURN)]);
-    written.locals[0].ty = Type::Record(RecordId(1));
+    written.locals[0].ty = ty;
     written.locals[1].ty = result.unwrap_or(Type::Int);
     let program = Program {
         records: records(),
+        lists: lists(),
         functions: vec![written],
     };
     verify(&program).map_or_else(|broken| broken.reason, |()| "accepted".into())
@@ -267,7 +279,7 @@ fn records_have_the_fields_they_declare() {
     let one = Operand::Int(1);
     let at = |path: &[usize]| Place {
         local: LocalId(0),
-        path: path.to_vec(),
+        path: path.iter().copied().map(Step::Field).collect(),
     };
     let build = |record, fields: &[Operand]| Operation::Record {
         record,
@@ -308,13 +320,136 @@ fn records_have_the_fields_they_declare() {
     }
 }
 
+#[test]
+fn lists_have_items_of_one_type() {
+    let (numbers, records) = (ListId(0), ListId(1));
+    let one = Operand::Int(1);
+    let half = Operand::Float(0.5);
+    let item = Step::Item(one);
+    let at = |path: &[Step]| Place {
+        local: LocalId(0),
+        path: path.to_vec(),
+    };
+    let build = |list, items: &[Operand]| Operation::List {
+        list,
+        items: items.to_vec(),
+    };
+    let wrong = "the types do not agree";
+    let no_items = "only a list has items";
+    let (int, list) = (Some(Type::Int), Some(Type::List(records)));
+    let ints = Some(Type::List(numbers));
+    for (operation, result, expected) in [
+        (Operation::Get(at(&[item, Step::Field(0)])), int, "accepted"),
+        (Operation::Get(at(&[item])), int, "does not fit"),
+        (Operation::Get(at(&[Step::Item(half)])), int, wrong),
+        (Operation::Get(at(&[item, item])), int, no_items),
+        (
+            Operation::Get(at(&[Step::Field(0)])),
+            int,
+            "only a record has",
+        ),
+        (
+            Operation::Set(at(&[item, Step::Field(0)]), one),
+            None,
+            "accepted",
+        ),
+        (Operation::Set(at(&[item]), one), None, wrong),
+        (Operation::Length(at(&[])), int, "accepted"),
+        (Operation::Length(at(&[item])), int, no_items),
+        (Operation::Push(at(&[]), one), None, wrong),
+        (Operation::Push(at(&[item]), one), None, no_items),
+        (build(records, &[]), list, "accepted"),
+        (build(records, &[one]), list, wrong),
+        (build(numbers, &[one, one]), ints, "accepted"),
+        (build(numbers, &[one, half]), ints, wrong),
+        (build(ListId(2), &[]), int, "there is no l2"),
+    ] {
+        let found = with(Type::List(records), operation.clone(), result);
+        assert!(found.contains(expected), "{operation}: {found}");
+    }
+}
+
+#[test]
+fn whole_lists_are_made_joined_and_compared() {
+    let (numbers, records) = (ListId(0), ListId(1));
+    let all = Operand::Copy(LocalId(0));
+    let one = Operand::Int(1);
+    let half = Operand::Float(0.5);
+    let range = |list, end| Operation::Range {
+        list,
+        first: one,
+        end,
+    };
+    let wrong = "the types do not agree";
+    let ints = Some(Type::List(numbers));
+    let list = Some(Type::List(records));
+    for (operation, result, expected) in [
+        (range(numbers, one), ints, "accepted"),
+        (range(numbers, half), ints, wrong),
+        (range(records, one), list, wrong),
+        (
+            Operation::Binary(BinaryOperator::Add, all, all),
+            list,
+            "accepted",
+        ),
+        (
+            Operation::Binary(BinaryOperator::Equal, all, all),
+            Some(Type::Bool),
+            "accepted",
+        ),
+        (
+            Operation::Binary(BinaryOperator::Less, all, all),
+            Some(Type::Bool),
+            wrong,
+        ),
+        (Operation::Print(all), None, wrong),
+    ] {
+        let found = with(Type::List(records), operation.clone(), result);
+        assert!(found.contains(expected), "{operation}: {found}");
+    }
+}
+
+#[test]
+fn an_item_is_reached_only_with_a_position_and_values() {
+    let place = |at| Place {
+        local: LocalId(0),
+        path: vec![Step::Item(at)],
+    };
+    let tried = |operation, position| {
+        let instruction = Instruction {
+            target: None,
+            operation,
+            position,
+        };
+        let mut written = function(vec![block(vec![instruction], RETURN)]);
+        written.locals[0].ty = Type::List(ListId(0));
+        let program = Program {
+            records: Vec::new(),
+            lists: vec![Type::Int],
+            functions: vec![written],
+        };
+        verify(&program).map_or_else(|broken| broken.reason, |()| "accepted".into())
+    };
+    let one = Operand::Int(1);
+    let here = Some(Position { line: 1, column: 1 });
+    let change = |at| Operation::Set(place(at), one);
+    assert_eq!(tried(change(one), here), "accepted");
+    assert!(tried(change(one), None).contains("no position"));
+    let unset = "%1 is read before it has a value";
+    assert_eq!(tried(change(Y), here), unset);
+}
+
 /// Otherwise a record could hold itself, and have no end.
 #[test]
 fn a_record_holds_only_those_before_it() {
     let mut records = records();
     records.reverse();
-    let functions = Vec::new();
-    let broken = verify(&Program { records, functions }).unwrap_err();
+    let program = Program {
+        records,
+        lists: Vec::new(),
+        functions: Vec::new(),
+    };
+    let broken = verify(&program).unwrap_err();
     assert_eq!(broken.function, "Outer");
     assert_eq!(broken.reason, "it holds a record that comes later");
 }
@@ -324,7 +459,7 @@ fn a_record_holds_only_those_before_it() {
 fn a_record_needs_a_value_before_a_field_changes() {
     let place = || Place {
         local: LocalId(1),
-        path: vec![0],
+        path: vec![Step::Field(0)],
     };
     for operation in [
         Operation::Get(place()),
@@ -337,6 +472,7 @@ fn a_record_needs_a_value_before_a_field_changes() {
         written.locals[1].ty = Type::Record(RecordId(0));
         let program = Program {
             records: records(),
+            lists: lists(),
             functions: vec![written],
         };
         let reason = verify(&program).unwrap_err().reason;
@@ -366,6 +502,7 @@ fn a_name_belongs_to_one_function() {
     let functions = vec![same(), same()];
     let broken = verify(&Program {
         records: Vec::new(),
+        lists: Vec::new(),
         functions,
     })
     .unwrap_err();

@@ -1,11 +1,12 @@
 //! Writes one function as LLVM text.
 
+use super::lists::bytes;
 use super::records::size;
 use super::{escaped, passed_name, type_name, Context};
 use crate::diagnostic::Position;
 use crate::ir::{
-    BinaryOperator, Block, Ending, Function, Instruction, LocalId, Operand, Operation, Place,
-    RecordId, Type, UnaryOperator,
+    BinaryOperator, Block, Ending, Function, Instruction, LocalId, Operand, Operation, Place, Step,
+    Type, UnaryOperator,
 };
 
 /// Why a program stops.
@@ -24,7 +25,7 @@ const NOWHERE: Position = Position { line: 0, column: 0 };
 
 pub struct Writer<'a> {
     function: &'a Function,
-    context: &'a Context<'a>,
+    pub context: &'a Context<'a>,
     text: String,
     /// The texts written in the source, which go outside the function.
     constants: String,
@@ -84,7 +85,7 @@ impl<'a> Writer<'a> {
         self.text + &self.constants
     }
 
-    fn line(&mut self, line: &str) {
+    pub fn line(&mut self, line: &str) {
         self.text.push_str("  ");
         self.text.push_str(line);
         self.text.push('\n');
@@ -96,7 +97,7 @@ impl<'a> Writer<'a> {
     }
 
     /// Writes an operation and gives the name of its result.
-    fn value(&mut self, operation: &str) -> String {
+    pub fn value(&mut self, operation: &str) -> String {
         let name = format!("%v{}", self.number());
         self.line(&format!("{name} = {operation}"));
         name
@@ -104,19 +105,26 @@ impl<'a> Writer<'a> {
 
     /// Ends the program here if the condition is true.
     fn stop_if(&mut self, condition: &str, stop: Stop, position: Position) {
-        let number = self.number();
-        self.line(&format!(
-            "br i1 {condition}, label %stop{number}, label %go{number}"
-        ));
-        self.text.push_str(&format!("stop{number}:\n"));
         // The runtime knows each reason by this number.
         let reason = match stop {
             Stop::Overflow => 0,
             Stop::DivisionByZero => 1,
             Stop::OutOfStack => 2,
         };
+        let call = format!("@kariri_stop(i32 {reason}");
+        self.stop_with(condition, &call, position);
+    }
+
+    /// Calls a function that ends the program, if the condition is true.
+    /// `call` lacks only the position.
+    pub fn stop_with(&mut self, condition: &str, call: &str, position: Position) {
+        let number = self.number();
         self.line(&format!(
-            "call void @kariri_stop(i32 {reason}, i64 {}, i64 {})",
+            "br i1 {condition}, label %stop{number}, label %go{number}"
+        ));
+        self.text.push_str(&format!("stop{number}:\n"));
+        self.line(&format!(
+            "call void {call}, i64 {}, i64 {})",
             position.line, position.column
         ));
         self.line("unreachable");
@@ -136,7 +144,7 @@ impl<'a> Writer<'a> {
     fn instruction(&mut self, instruction: &Instruction) {
         let position = instruction.position.unwrap_or(NOWHERE);
         let result = match &instruction.operation {
-            Operation::Use(value) => Some(self.operand(*value)),
+            Operation::Use(value) => Some(self.taken(*value)),
             Operation::Text(text) => Some(self.constant(text)),
             Operation::ToText(value) => Some(self.number_text(*value)),
             Operation::Unary(operator, value) => Some(self.unary(*operator, *value, position)),
@@ -148,12 +156,19 @@ impl<'a> Writer<'a> {
                 self.record(fields, instruction.target);
                 None
             }
-            Operation::Get(place) => {
-                let (ty, address) = self.place(place);
-                Some(self.load(ty, &address))
+            Operation::List { list, items } => Some(self.list(*list, items)),
+            Operation::Range { first, end, .. } => {
+                let ends = format!("i64 {}, i64 {}", self.operand(*first), self.operand(*end));
+                Some(self.value(&format!("call ptr @kariri_list_range({ends})")))
             }
+            Operation::Get(place) => Some(self.get(place, position)),
+            Operation::Length(place) => Some(self.length_of(place, position)),
             Operation::Set(place, value) => {
-                self.set(place, *value);
+                self.set(place, *value, position);
+                None
+            }
+            Operation::Push(place, value) => {
+                self.push(place, *value, position);
                 None
             }
             Operation::Print(value) => {
@@ -168,31 +183,27 @@ impl<'a> Writer<'a> {
     }
 
     /// Puts a value in a place.
-    fn store(&mut self, ty: Type, value: &str, address: &str) {
+    pub fn store(&mut self, ty: Type, value: &str, address: &str) {
         let name = type_name(ty);
         self.line(&if let Type::Record(_) = ty {
-            let size = format!("ptrtoint (ptr getelementptr ({name}, ptr null, i32 1) to i64)");
-            format!("call void @llvm.memcpy.p0.p0.i64(ptr {address}, ptr {value}, i64 {size}, i1 false)")
+            format!(
+                "call void @llvm.memcpy.p0.p0.i64(ptr {address}, ptr {value}, i64 {}, i1 false)",
+                bytes(ty)
+            )
         } else {
             format!("store {name} {value}, ptr {address}")
         });
     }
 
     /// Gives the value in a place, which is the address itself for a record.
-    fn load(&mut self, ty: Type, address: &str) -> String {
+    pub fn load(&mut self, ty: Type, address: &str) -> String {
         if let Type::Record(_) = ty {
             return address.to_string();
         }
         self.value(&format!("load {}, ptr {address}", type_name(ty)))
     }
 
-    fn set(&mut self, place: &Place, value: Operand) {
-        let value = self.operand(value);
-        let (ty, address) = self.place(place);
-        self.store(ty, &value, &address);
-    }
-
-    fn type_of(&self, operand: Operand) -> Type {
+    pub fn type_of(&self, operand: Operand) -> Type {
         match operand {
             // The verifier has confirmed that the local exists.
             Operand::Local(LocalId(at)) | Operand::Copy(LocalId(at)) => {
@@ -204,7 +215,7 @@ impl<'a> Writer<'a> {
         }
     }
 
-    fn operand(&mut self, operand: Operand) -> String {
+    pub fn operand(&mut self, operand: Operand) -> String {
         match operand {
             // A text never changes, so a copy can share its bytes.
             Operand::Local(LocalId(at)) | Operand::Copy(LocalId(at)) => {
@@ -240,10 +251,13 @@ impl<'a> Writer<'a> {
         if ty == Type::Text {
             return self.text_binary(operator, &left, &right);
         }
+        if let (BinaryOperator::Add, Type::List(list)) = (operator, ty) {
+            return self.list_join(list, &left, &right);
+        }
+        if let Some(equal) = equality_name(ty) {
+            return self.equality(operator, &equal, &left, &right);
+        }
         if !operator.is_arithmetic() {
-            if let Type::Record(record) = ty {
-                return self.record_binary(operator, record, &left, &right);
-            }
             let comparison = comparison(operator, ty);
             return self.value(&format!("{comparison} {} {left}, {right}", type_name(ty)));
         }
@@ -293,8 +307,8 @@ impl<'a> Writer<'a> {
             Type::Int => self.new_text("int_to_text", &format!("i64 {value}")),
             Type::Float => self.new_text("float_to_text", &format!("double {value}")),
             Type::Bool => self.new_text("bool_to_text", &format!("i1 zeroext {value}")),
-            // The verifier has refused a record here.
-            Type::Text | Type::Record(_) => value,
+            // The verifier has refused the others.
+            Type::Text | Type::Record(_) | Type::List(_) => value,
         }
     }
 
@@ -304,37 +318,20 @@ impl<'a> Writer<'a> {
             return;
         };
         for (field, value) in fields.iter().enumerate() {
-            let path = vec![field];
-            self.set(&Place { local, path }, *value);
+            let path = vec![Step::Field(field)];
+            self.set(&Place { local, path }, *value, NOWHERE);
         }
     }
 
-    /// The type and the address of a field.
-    fn place(&mut self, place: &Place) -> (Type, String) {
-        let LocalId(local) = place.local;
-        let mut ty = self.type_of(Operand::Local(place.local));
-        let first = type_name(ty);
-        let mut path = String::new();
-        for field in &place.path {
-            path.push_str(&format!(", i32 {field}"));
-            if let Type::Record(RecordId(at)) = ty {
-                let record = self.context.records.get(at);
-                let found = record.and_then(|record| record.fields.get(*field));
-                ty = found.map_or(ty, |field| field.ty);
-            }
-        }
-        let address = format!("getelementptr inbounds {first}, ptr %l{local}, i32 0{path}");
-        (ty, self.value(&address))
-    }
-
-    fn record_binary(
+    /// Compares two values that LLVM can't compare by itself.
+    fn equality(
         &mut self,
         operator: BinaryOperator,
-        record: RecordId,
+        equal: &str,
         left: &str,
         right: &str,
     ) -> String {
-        let same = format!("call i1 @equal.{record}(ptr {left}, ptr {right})");
+        let same = format!("call zeroext i1 {equal}(ptr {left}, ptr {right})");
         let same = self.value(&same);
         if operator == BinaryOperator::NotEqual {
             return self.value(&format!("xor i1 {same}, true"));
@@ -384,7 +381,7 @@ impl<'a> Writer<'a> {
         let mut written = Vec::from_iter(place);
         for arg in args {
             let ty = passed_name(self.type_of(*arg));
-            written.push(format!("{ty} {}", self.operand(*arg)));
+            written.push(format!("{ty} {}", self.taken(*arg)));
         }
         let call = format!(
             "call {} @kri.{name}({})",
@@ -407,7 +404,7 @@ impl<'a> Writer<'a> {
             Type::Bool => format!("call void @kariri_print_bool(i1 zeroext {value})"),
             Type::Text => format!("call void @kariri_print_text({})", self.parts(&value)),
             // The verifier has refused it.
-            Type::Record(_) => return,
+            Type::Record(_) | Type::List(_) => return,
         };
         self.line(&line);
     }
@@ -436,6 +433,14 @@ impl<'a> Writer<'a> {
             }
         };
         self.line(&line);
+    }
+}
+
+fn equality_name(ty: Type) -> Option<String> {
+    match ty {
+        Type::Record(record) => Some(format!("@equal.{record}")),
+        Type::List(list) => Some(format!("@equal.{list}")),
+        Type::Int | Type::Float | Type::Bool | Type::Text => None,
     }
 }
 
