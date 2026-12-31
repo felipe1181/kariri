@@ -46,7 +46,7 @@ An error while running is written to the standard error output as `file.kri:3:12
 | `Int` division or remainder by zero | `division by zero` |
 | Access out of bounds | `position 5 is outside a list of 3 items` |
 | `main` returns a failure | `error: ` and the message of the failure, without a position |
-| No memory left for a new text | `the program ran out of memory`, without a position |
+| No memory left for a new text or list | `the program ran out of memory`, without a position |
 | Calls nested too deep | `the program ran out of stack`, without a position |
 
 The program never continues with a wrong value.
@@ -61,9 +61,11 @@ Before running:
 ## Safety and limits
 
 - Memory is freed without a garbage collector, and safe code cannot access freed memory. Until activity 2.6 is done, memory is freed only when the program ends.
+- Copying a list takes the same time for any length. The first change after a copy copies the items, and the next ones do not.
+- Comparing lists inside lists also confirms that there is stack left.
 - The compiler never runs code from the program or its packages while compiling.
 - `clang` is called directly, without a shell, so a file name cannot become a command.
-- Each function that calls another first confirms that there is stack left, of 64 MB. In recursive Fibonacci, made only of calls, this costs about 25% of the time. Functions with large locals touch each page in order, so they cannot jump over the guard page after it.
+- Each function that calls another first confirms that there is stack left, of 64 MB. In recursive Fibonacci, made only of calls, this costs about 25% of the time. Functions with large locals touch each page in order, so they cannot jump over the guard page after it. A single function with more than 256 KB of locals can reach that page first, and then the system ends the program without a message.
 - The temporary folder of `kariri run` is new, and only the user can open it.
 
 ## Done when

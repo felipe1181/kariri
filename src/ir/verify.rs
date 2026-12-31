@@ -3,8 +3,8 @@
 //! better than running a wrong program.
 
 use super::{
-    BinaryOperator, Block, BlockId, Ending, Function, Instruction, LocalId, Operand, Operation,
-    Program, Type, UnaryOperator,
+    BinaryOperator, Block, BlockId, Ending, Function, Instruction, ListId, Local, LocalId, Operand,
+    Operation, Place, Program, Record, RecordId, Step, Type, UnaryOperator,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,6 +18,15 @@ pub struct Broken {
 type Result<T> = std::result::Result<T, String>;
 
 pub fn verify(program: &Program) -> std::result::Result<(), Broken> {
+    for (at, record) in program.records.iter().enumerate() {
+        let is_before = |ty| !matches!(ty, Type::Record(RecordId(id)) if id >= at);
+        if !record.fields.iter().all(|field| is_before(field.ty)) {
+            return Err(Broken {
+                function: record.name.clone(),
+                reason: "it holds a record that comes later".to_string(),
+            });
+        }
+    }
     let mut functions = BTreeMap::new();
     for function in &program.functions {
         if functions.insert(function.name.as_str(), function).is_some() {
@@ -28,6 +37,8 @@ pub fn verify(program: &Program) -> std::result::Result<(), Broken> {
         let verifier = Verifier {
             function,
             functions: &functions,
+            records: &program.records,
+            lists: &program.lists,
         };
         verifier
             .function()
@@ -46,6 +57,8 @@ fn broken(function: &Function, reason: String) -> Broken {
 struct Verifier<'a> {
     function: &'a Function,
     functions: &'a BTreeMap<&'a str, &'a Function>,
+    records: &'a [Record],
+    lists: &'a [Type],
 }
 
 impl Verifier<'_> {
@@ -85,10 +98,41 @@ impl Verifier<'_> {
             Operation::Use(value) => self.operand(*value).map(Some),
             Operation::Text(_) => Ok(Some(Type::Text)),
             Operation::ToText(value) => {
-                agree(self.operand(*value)? != Type::Text)?;
+                let ty = self.operand(*value)?;
+                agree(is_number(ty) || ty == Type::Bool)?;
                 Ok(Some(Type::Text))
             }
-            Operation::Print(value) => self.operand(*value).map(|_| None),
+            Operation::Print(value) => {
+                let ty = self.operand(*value)?;
+                agree(is_number(ty) || matches!(ty, Type::Bool | Type::Text))?;
+                Ok(None)
+            }
+            Operation::Record { record, fields } => {
+                self.each_fits(fields, &self.record(*record)?.fields)?;
+                Ok(Some(Type::Record(*record)))
+            }
+            Operation::List { list, items } => {
+                self.each_is(items, self.item(*list)?)?;
+                Ok(Some(Type::List(*list)))
+            }
+            Operation::Range { list, first, end } => {
+                agree(self.item(*list)? == Type::Int)?;
+                self.each_is(&[*first, *end], Type::Int)?;
+                Ok(Some(Type::List(*list)))
+            }
+            Operation::Get(place) => self.place(place).map(Some),
+            Operation::Length(place) => {
+                self.item_of(self.place(place)?)?;
+                Ok(Some(Type::Int))
+            }
+            Operation::Push(place, value) => {
+                self.each_is(&[*value], self.item_of(self.place(place)?)?)?;
+                Ok(None)
+            }
+            Operation::Set(place, value) => {
+                agree(self.place(place)? == self.operand(*value)?)?;
+                Ok(None)
+            }
             Operation::Unary(operator, value) => {
                 let ty = self.operand(*value)?;
                 agree(match operator {
@@ -106,13 +150,65 @@ impl Verifier<'_> {
                 let Some(called) = self.functions.get(function.as_str()) else {
                     return Err("there is no such function".to_string());
                 };
-                agree(args.len() == called.params)?;
-                for (arg, param) in args.iter().zip(&called.locals) {
-                    agree(self.operand(*arg)? == param.ty)?;
-                }
+                self.each_fits(args, called.locals.get(..called.params).unwrap_or_default())?;
                 Ok(called.result)
             }
         }
+    }
+
+    /// Confirms that there is one value for each slot, with its type.
+    fn each_fits(&self, values: &[Operand], slots: &[Local]) -> Result<()> {
+        agree(values.len() == slots.len())?;
+        for (value, slot) in values.iter().zip(slots) {
+            agree(self.operand(*value)? == slot.ty)?;
+        }
+        Ok(())
+    }
+
+    fn each_is(&self, values: &[Operand], ty: Type) -> Result<()> {
+        let mut values = values.iter();
+        values.try_for_each(|value| agree(self.operand(*value)? == ty))
+    }
+
+    /// The type of the items of a kind of list.
+    fn item(&self, id: ListId) -> Result<Type> {
+        let item = self.lists.get(id.0).copied();
+        item.ok_or_else(|| format!("there is no {id}"))
+    }
+
+    fn item_of(&self, ty: Type) -> Result<Type> {
+        match ty {
+            Type::List(list) => self.item(list),
+            _ => Err("only a list has items".to_string()),
+        }
+    }
+
+    fn field_of(&self, ty: Type, at: usize) -> Result<Type> {
+        let Type::Record(record) = ty else {
+            return Err("only a record has fields".to_string());
+        };
+        let field = self.record(record)?.fields.get(at);
+        let field = field.ok_or_else(|| format!("{record} has no field {at}"))?;
+        Ok(field.ty)
+    }
+
+    fn record(&self, id: RecordId) -> Result<&Record> {
+        let record = self.records.get(id.0);
+        record.ok_or_else(|| format!("there is no {id}"))
+    }
+
+    fn place(&self, place: &Place) -> Result<Type> {
+        let mut ty = self.local(place.local)?;
+        for step in &place.path {
+            ty = match step {
+                Step::Field(at) => self.field_of(ty, *at)?,
+                Step::Item(at) => {
+                    self.each_is(&[*at], Type::Int)?;
+                    self.item_of(ty)?
+                }
+            };
+        }
+        Ok(ty)
     }
 
     fn ending(&self, ending: &Ending) -> Result<()> {
@@ -284,11 +380,25 @@ impl Usage {
                 | Operation::ToText(value)
                 | Operation::Print(value)
                 | Operation::Unary(_, value) => usage.read(*value),
-                Operation::Binary(_, left, right) => {
+                Operation::Binary(_, left, right)
+                | Operation::Range {
+                    first: left,
+                    end: right,
+                    ..
+                } => {
                     usage.read(*left);
                     usage.read(*right);
                 }
-                Operation::Call { args, .. } => args.iter().for_each(|arg| usage.read(*arg)),
+                Operation::Call { args: values, .. }
+                | Operation::List { items: values, .. }
+                | Operation::Record { fields: values, .. } => {
+                    values.iter().for_each(|value| usage.read(*value));
+                }
+                Operation::Get(place) | Operation::Length(place) => usage.reach(place),
+                Operation::Set(place, value) | Operation::Push(place, value) => {
+                    usage.reach(place);
+                    usage.read(*value);
+                }
             }
             usage.assigns.extend(instruction.target);
         }
@@ -298,6 +408,16 @@ impl Usage {
             Ending::Goto(_) | Ending::Return(None) => {}
         }
         usage
+    }
+
+    /// Even a change needs a value there, for the parts that stay the same.
+    fn reach(&mut self, place: &Place) {
+        self.read(Operand::Copy(place.local));
+        for step in &place.path {
+            if let Step::Item(at) = step {
+                self.read(*at);
+            }
+        }
     }
 
     fn read(&mut self, operand: Operand) {
@@ -319,11 +439,13 @@ fn agree(types_agree: bool) -> Result<()> {
 /// The type of an operation on two values of a type.
 fn binary_result(operator: BinaryOperator, ty: Type) -> Result<Type> {
     if operator.is_arithmetic() {
-        let joins = ty == Type::Text && operator == BinaryOperator::Add;
+        let can_join = matches!(ty, Type::Text | Type::List(_));
+        let joins = can_join && operator == BinaryOperator::Add;
         agree(is_number(ty) || joins)?;
         return Ok(ty);
     }
-    agree(ty != Type::Bool || operator.is_equality())?;
+    let has_order = is_number(ty) || ty == Type::Text;
+    agree(has_order || operator.is_equality())?;
     Ok(Type::Bool)
 }
 
@@ -340,7 +462,14 @@ fn can_stop(operation: &Operation, result: Option<Type>) -> bool {
         | Operation::Text(_)
         | Operation::ToText(_)
         | Operation::Print(_)
+        | Operation::Record { .. }
+        | Operation::List { .. }
+        | Operation::Range { .. }
         | Operation::Call { .. } => false,
+        Operation::Get(place)
+        | Operation::Set(place, _)
+        | Operation::Length(place)
+        | Operation::Push(place, _) => return place.has_items(),
     };
     is_arithmetic && result == Some(Type::Int)
 }

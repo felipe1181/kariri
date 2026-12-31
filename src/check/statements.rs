@@ -148,6 +148,7 @@ impl Checker<'_> {
             _ => return self.expect(value, &ty).map(drop),
         };
         let right = self.value(value, Some(&ty))?;
+        self.complete(value, &ty);
         let result = arithmetic(operator, &ty, &right)
             .ok_or_else(|| wrong_operands(target.position, operator, &ty, &right))?;
         if !result.fits(&ty) {

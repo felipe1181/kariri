@@ -5,9 +5,12 @@
 
 mod builder;
 mod expressions;
+mod places;
 mod statements;
+mod types;
 
-use crate::ast::{self, ExprId, Item, ItemKind};
+use crate::ast::{self, ExprId, Item, ItemKind, TypeBody};
+use crate::check::signature::Param;
 use crate::check::ty::Ty;
 use crate::check::Facts;
 use crate::diagnostic::{Diagnostic, Position, Result};
@@ -15,6 +18,7 @@ use crate::ir::{verify, Broken, Function, LocalId, Operand, Program, Type};
 use builder::{Builder, Label};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use types::Types;
 
 /// Locals, instructions and arguments that one program can have. A short call
 /// can stand for many default values, so the size of the source is no limit.
@@ -24,11 +28,15 @@ const REPORT: &str = "report it at https://github.com/felipe1181/kariri/issues";
 
 /// Gives the program, or the first error of each declaration.
 pub fn lower(items: &[Item], facts: &Facts) -> std::result::Result<Program, Vec<Diagnostic>> {
-    let room = Cell::new(MAX_SIZE);
+    let shared = Shared {
+        facts,
+        room: Cell::new(MAX_SIZE),
+        types: Types::new(facts),
+    };
     let mut functions = Vec::new();
     let mut errors = Vec::new();
     for item in items {
-        match lower_item(item, facts, &room) {
+        match lower_item(item, &shared) {
             Ok(lowered) => functions.extend(lowered),
             Err(error) => errors.push(error),
         }
@@ -36,11 +44,24 @@ pub fn lower(items: &[Item], facts: &Facts) -> std::result::Result<Program, Vec<
     if !errors.is_empty() {
         return Err(errors);
     }
-    let program = Program { functions };
+    let (records, lists) = shared.types.finish();
+    let program = Program {
+        records,
+        lists,
+        functions,
+    };
     match verify(&program) {
         Ok(()) => Ok(program),
         Err(broken) => Err(vec![report(items, &broken)]),
     }
+}
+
+/// What every function of a program uses.
+struct Shared<'a> {
+    facts: &'a Facts,
+    /// How much more the program can grow.
+    room: Cell<usize>,
+    types: Types<'a>,
 }
 
 /// Shows a mistake of the compiler at the function where it is.
@@ -88,12 +109,19 @@ fn gives_unit(ty: &ast::Type) -> bool {
     }
 }
 
-fn lower_item(item: &Item, facts: &Facts, room: &Cell<usize>) -> Result<Vec<Function>> {
+fn lower_item<'a>(item: &'a Item, shared: &'a Shared<'a>) -> Result<Vec<Function>> {
     let what = match &item.kind {
-        ItemKind::Function(function) => {
-            return lower_function(function, item.position, facts, room)
+        ItemKind::Function(function) => return lower_function(function, item.position, shared),
+        ItemKind::Type {
+            name,
+            body: TypeBody::Alias(ast::Type::Record(fields)),
+        } => {
+            let Some(signature) = shared.facts.record(name) else {
+                return Err(mistake(item.position, "a record was not declared"));
+            };
+            return lower_defaults(&record_owner(name), fields, &signature.params, shared);
         }
-        // A type has no code of its own, and tests are not part of the program.
+        // Other types have no code, and tests are not part of the program.
         ItemKind::Type { .. } | ItemKind::Test { .. } => return Ok(Vec::new()),
         ItemKind::Table { .. } => "`table`",
         ItemKind::Ai(_) => "`ai`",
@@ -106,35 +134,20 @@ fn lower_item(item: &Item, facts: &Facts, room: &Cell<usize>) -> Result<Vec<Func
 }
 
 /// Gives the function and one more for each default value of its parameters.
-fn lower_function(
-    function: &ast::Function,
+fn lower_function<'a>(
+    function: &'a ast::Function,
     position: Position,
-    facts: &Facts,
-    room: &Cell<usize>,
+    shared: &'a Shared<'a>,
 ) -> Result<Vec<Function>> {
-    let Some(signature) = facts.function(&function.name) else {
+    let Some(signature) = shared.facts.function(&function.name) else {
         return Err(mistake(position, "a function has no signature"));
     };
-    let types: Vec<&Ty> = signature.params.iter().map(|param| &param.ty).collect();
-    let mut lowered = Vec::new();
-    for (at, param) in function.params.iter().enumerate() {
-        let (Some(default), Some(ty)) = (&param.default, types.get(at)) else {
-            continue;
-        };
-        let mut lowerer = Lowerer::new(facts, room);
-        lowerer.params(function.params.iter().take(at), &types)?;
-        lowerer.check_size(param.position)?;
-        let value = lowerer.operand(default)?;
-        lowerer.give_back(Some(value));
-        let name = default_name(&function.name, &param.name);
-        let result = Some(ir_type(ty, param.position)?);
-        lowered.push(lowerer.finish(name, at, result, position)?);
-    }
-    let mut lowerer = Lowerer::new(facts, room);
-    lowerer.params(function.params.iter(), &types)?;
+    let mut lowered = lower_defaults(&function.name, &function.params, &signature.params, shared)?;
+    let mut lowerer = Lowerer::new(shared);
+    lowerer.params(&function.params, &signature.params)?;
     let result = match &signature.result {
         Ty::Unit => None,
-        ty => Some(ir_type(ty, position)?),
+        ty => Some(shared.types.of(ty, position)?),
     };
     let value = lowerer.block(&function.body)?;
     lowerer.give_back(result.and(value));
@@ -143,9 +156,40 @@ fn lower_function(
     Ok(lowered)
 }
 
+/// Gives one function for each default value, which receives what is declared
+/// before it. `owner` is what is called.
+fn lower_defaults<'a>(
+    owner: &str,
+    fields: &'a [ast::Field],
+    params: &[Param],
+    shared: &'a Shared<'a>,
+) -> Result<Vec<Function>> {
+    let mut lowered = Vec::new();
+    for (at, (field, param)) in fields.iter().zip(params).enumerate() {
+        let Some(default) = &field.default else {
+            continue;
+        };
+        let mut lowerer = Lowerer::new(shared);
+        lowerer.params(fields.iter().take(at), params)?;
+        lowerer.check_size(field.position)?;
+        let value = lowerer.operand(default)?;
+        lowerer.give_back(Some(value));
+        let name = default_name(owner, &field.name);
+        let result = Some(shared.types.of(&param.ty, field.position)?);
+        lowered.push(lowerer.finish(name, at, result, field.position)?);
+    }
+    Ok(lowered)
+}
+
 /// No name in the source has a dot, so this one is never taken.
-fn default_name(function: &str, param: &str) -> String {
-    format!("{function}.{param}")
+fn default_name(owner: &str, param: &str) -> String {
+    format!("{owner}.{param}")
+}
+
+/// The owner of the default values of a record. A function can have the same
+/// name as a record, and this keeps them apart.
+fn record_owner(record: &str) -> String {
+    format!("{record}.new")
 }
 
 /// Where `continue` and `break` go.
@@ -158,6 +202,7 @@ struct Loop {
 /// Writes one function.
 struct Lowerer<'a> {
     facts: &'a Facts,
+    types: &'a Types<'a>,
     builder: Builder<'a>,
     /// The variables of each open block of the source, innermost last.
     scopes: Vec<BTreeMap<&'a str, LocalId>>,
@@ -167,10 +212,11 @@ struct Lowerer<'a> {
 }
 
 impl<'a> Lowerer<'a> {
-    fn new(facts: &'a Facts, room: &'a Cell<usize>) -> Self {
+    fn new(shared: &'a Shared<'a>) -> Self {
         Self {
-            facts,
-            builder: Builder::new(room),
+            facts: shared.facts,
+            types: &shared.types,
+            builder: Builder::new(&shared.room),
             scopes: vec![BTreeMap::new()],
             mutable: BTreeSet::new(),
             loops: Vec::new(),
@@ -179,12 +225,12 @@ impl<'a> Lowerer<'a> {
 
     fn params(
         &mut self,
-        params: impl Iterator<Item = &'a ast::Field>,
-        types: &[&Ty],
+        fields: impl IntoIterator<Item = &'a ast::Field>,
+        params: &[Param],
     ) -> Result<()> {
-        for (param, ty) in params.zip(types) {
-            let ty = ir_type(ty, param.position)?;
-            self.declare(&param.name, ty);
+        for (field, param) in fields.into_iter().zip(params) {
+            let ty = self.types.of(&param.ty, field.position)?;
+            self.declare(&field.name, ty);
         }
         Ok(())
     }
@@ -235,7 +281,7 @@ impl<'a> Lowerer<'a> {
     fn ty(&self, id: ExprId, position: Position) -> Result<Option<Type>> {
         match self.facts.ty(id) {
             Some(Ty::Unit | Ty::Never) => Ok(None),
-            Some(ty) => ir_type(ty, position).map(Some),
+            Some(ty) => self.types.of(ty, position).map(Some),
             None => Err(mistake(position, "an expression has no type")),
         }
     }
@@ -254,16 +300,6 @@ impl<'a> Lowerer<'a> {
         self.builder
             .finish(name, params, result)
             .ok_or_else(|| mistake(position, "a block was not written"))
-    }
-}
-
-fn ir_type(ty: &Ty, position: Position) -> Result<Type> {
-    match ty {
-        Ty::Int => Ok(Type::Int),
-        Ty::Float => Ok(Type::Float),
-        Ty::Bool => Ok(Type::Bool),
-        Ty::Str | Ty::Email => Ok(Type::Text),
-        _ => Err(cannot_run_yet(position, &format!("a value of type {ty}"))),
     }
 }
 

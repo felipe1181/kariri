@@ -4,7 +4,7 @@ use super::expressions::Computed;
 use super::{cannot_run_yet, mistake, Loop, Lowerer};
 use crate::ast::{Binding, Block, Expr, ExprKind, Stmt, StmtKind};
 use crate::diagnostic::{Position, Result};
-use crate::ir::{BinaryOperator, Ending, Operand, Operation, Type};
+use crate::ir::{BinaryOperator, Ending, Operand, Operation, Place, Step, Type};
 use crate::token::{Keyword, Symbol};
 
 impl<'a> Lowerer<'a> {
@@ -69,24 +69,23 @@ impl<'a> Lowerer<'a> {
 
     fn assign(&mut self, target: &'a Expr, operator: Symbol, value: &'a Expr) -> Result<()> {
         let position = target.position;
-        let ExprKind::Name(name) = &target.kind else {
-            return Err(cannot_run_yet(position, "a change to part of a value"));
-        };
-        let local = self.variable(name, position)?;
         let operator = match operator {
-            Symbol::Assign => {
-                let value = self.compute(value)?;
-                self.store(local, value);
-                return Ok(());
-            }
-            Symbol::PlusAssign => Symbol::Plus,
-            Symbol::MinusAssign => Symbol::Minus,
-            Symbol::StarAssign => Symbol::Star,
-            Symbol::SlashAssign => Symbol::Slash,
+            Symbol::Assign => None,
+            Symbol::PlusAssign => Some(Symbol::Plus),
+            Symbol::MinusAssign => Some(Symbol::Minus),
+            Symbol::StarAssign => Some(Symbol::Star),
+            Symbol::SlashAssign => Some(Symbol::Slash),
             _ => return Err(mistake(position, "this does not assign")),
         };
-        let result = self.binary(target, operator, value)?;
-        self.store(local, result);
+        let ExprKind::Name(name) = &target.kind else {
+            return self.change_part(target, operator, value);
+        };
+        let local = self.variable(name, position)?;
+        let value = match operator {
+            None => self.compute(value)?,
+            Some(operator) => self.binary(target, operator, value)?,
+        };
+        self.store(local, value);
         Ok(())
     }
 
@@ -111,16 +110,11 @@ impl<'a> Lowerer<'a> {
         self.builder.begin(test);
         self.branch(condition, inside, after)?;
         self.builder.begin(inside);
-        self.loop_body(body, Loop { next: test, after })?;
-        self.builder.goto(test);
-        self.builder.begin(after);
-        Ok(())
-    }
-
-    fn loop_body(&mut self, body: &'a Block, labels: Loop) -> Result<()> {
-        self.loops.push(labels);
+        self.loops.push(Loop { next: test, after });
         self.block(body)?;
         self.loops.pop();
+        self.builder.goto(test);
+        self.builder.begin(after);
         Ok(())
     }
 
@@ -133,7 +127,7 @@ impl<'a> Lowerer<'a> {
             right,
         } = &values.kind
         else {
-            return Err(cannot_run_yet(position, "`for` over a list"));
+            return self.for_items(names, values, body);
         };
         let first = self.compute(left)?;
         let [name] = names else {
@@ -147,7 +141,39 @@ impl<'a> Lowerer<'a> {
             let end = lowerer.operand(right)?;
             let end = lowerer.settled(end, right)?;
             lowerer.name_local(name, counter);
-            lowerer.count(position, Operand::Local(counter), end, body)
+            let counter = Operand::Local(counter);
+            lowerer.count(position, counter, end, |lowerer| {
+                lowerer.block(body).map(drop)
+            })
+        })
+    }
+
+    /// A loop over a list visits the items that it has now.
+    fn for_items(&mut self, names: &'a [String], values: &'a Expr, body: &'a Block) -> Result<()> {
+        let position = values.position;
+        let Some(ty @ Type::List(list)) = self.ty(values.id, position)? else {
+            return Err(mistake(position, "a loop needs a list"));
+        };
+        let [name] = names else {
+            return Err(cannot_run_yet(position, "a tuple"));
+        };
+        let list = self.types.item(list);
+        self.scoped(|lowerer| {
+            let items = lowerer.compute(values)?;
+            let local = lowerer.builder.local(None, ty);
+            lowerer.store(local, items);
+            let place = |path| Place { local, path };
+            let end = Computed::Operation(Operation::Length(place(Vec::new())), None);
+            let end = lowerer.keep(end, Type::Int);
+            let counter = lowerer.builder.local(None, Type::Int);
+            lowerer.builder.assign(counter, Operand::Int(0));
+            let counter = Operand::Local(counter);
+            lowerer.count(position, counter, end, |lowerer| {
+                let item = lowerer.declare(name, list);
+                let get = Operation::Get(place(vec![Step::Item(counter)]));
+                lowerer.builder.emit(Some(item), get, Some(position));
+                lowerer.block(body).map(drop)
+            })
         })
     }
 
@@ -157,7 +183,7 @@ impl<'a> Lowerer<'a> {
         position: Position,
         counter: Operand,
         end: Operand,
-        body: &'a Block,
+        body: impl FnOnce(&mut Self) -> Result<()>,
     ) -> Result<()> {
         let test = self.builder.label();
         let inside = self.builder.label();
@@ -175,7 +201,9 @@ impl<'a> Lowerer<'a> {
             otherwise: after,
         });
         self.builder.begin(inside);
-        self.loop_body(body, Loop { next, after })?;
+        self.loops.push(Loop { next, after });
+        body(self)?;
+        self.loops.pop();
         self.builder.goto(next);
         self.builder.begin(next);
         if let Operand::Local(local) = counter {

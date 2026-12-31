@@ -327,6 +327,15 @@ impl<'a> Symbols<'a> {
         signature
     }
 
+    /// What it takes to build each record of the file.
+    pub fn records(&self) -> BTreeMap<String, Signature> {
+        let types = self.types.iter();
+        let records = types.filter(|(_, declared)| matches!(declared, Declared::Record(_)));
+        records
+            .map(|(name, _)| (name.to_string(), self.constructor(name)))
+            .collect()
+    }
+
     /// A change to rows of a table: any fields except the `id`.
     pub fn update(&self, name: &str, result: Ty) -> Signature {
         let mut signature = self.by_field(self.fields(name), Ty::fallible(result));

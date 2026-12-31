@@ -9,6 +9,8 @@ This page is for people who change the step that turns the checked tree into the
 | [`src/ir/verify.rs`](../../src/ir/verify.rs) | Refuses IR that makes no sense, before a back end can receive it |
 | [`src/lower/mod.rs`](../../src/lower/mod.rs) | Declarations, variables and the errors |
 | [`src/lower/statements.rs`](../../src/lower/statements.rs), [`expressions.rs`](../../src/lower/expressions.rs) | The rules for each part of the tree |
+| [`src/lower/places.rs`](../../src/lower/places.rs) | Fields, items, and changes to them |
+| [`src/lower/types.rs`](../../src/lower/types.rs) | The place of each type, the kinds of list, and the limits of a record |
 | [`src/lower/builder.rs`](../../src/lower/builder.rs) | Writes the blocks of one function |
 
 Four rules keep it simple:
