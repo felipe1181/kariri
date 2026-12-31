@@ -1,5 +1,6 @@
 [workspace]
-members = ["tools/crap"]
+members = ["runtime", "tools/crap"]
+default-members = [".", "runtime"]
 
 [package]
 name = "kariri"

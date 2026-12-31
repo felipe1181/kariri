@@ -28,13 +28,24 @@ impl Checker<'_> {
 
     pub(super) fn expression(&mut self, expr: &Expr, want: Want) -> Result<Ty> {
         match self.link(expr, want)? {
-            (ty, true) => Ok(Ty::optional(ty)),
+            (ty, true) => {
+                let ty = Ty::optional(ty);
+                self.facts.set_type(expr.id, &ty);
+                Ok(ty)
+            }
             (ty, false) => Ok(ty),
         }
     }
 
-    /// Checks one step of a chain such as `a?.b.c()`.
+    /// Checks one step of a chain such as `a?.b.c()` and keeps its type, without
+    /// the absence that an earlier `?.` adds to the whole chain.
     fn link(&mut self, expr: &Expr, want: Want) -> Result<Link> {
+        let link = self.step(expr, want)?;
+        self.facts.set_type(expr.id, &link.0);
+        Ok(link)
+    }
+
+    fn step(&mut self, expr: &Expr, want: Want) -> Result<Link> {
         let position = expr.position;
         let hint = match want {
             Want::Value(hint) => hint,
@@ -46,7 +57,10 @@ impl Checker<'_> {
                 Ok((self.field(position, &owner, name)?, skips))
             }
             ExprKind::Call { callee, args } => match &callee.kind {
-                ExprKind::Name(name) => Ok((self.call_name(position, name, args, hint)?, false)),
+                ExprKind::Name(name) => {
+                    let ty = self.call_name(callee, name, args, hint)?;
+                    Ok((ty, false))
+                }
                 ExprKind::Field { value, name, safe } => {
                     let (owner, skips) = self.receiver(value, *safe)?;
                     let ty = self.call_method(value, &owner, name, args, hint)?;
@@ -117,7 +131,7 @@ impl Checker<'_> {
     fn whole(&mut self, expr: &Expr, want: Want, hint: Option<&Ty>) -> Result<Ty> {
         let position = expr.position;
         match &expr.kind {
-            ExprKind::Name(name) => self.name(position, name, hint),
+            ExprKind::Name(name) => self.name(expr, name, hint),
             ExprKind::List(items) => self.list(items, hint),
             ExprKind::Map(entries) => self.map(position, entries, hint),
             ExprKind::Tuple(items) => self.tuple(items, hint),

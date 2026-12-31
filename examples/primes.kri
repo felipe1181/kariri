@@ -1,0 +1,14 @@
+fn is_prime(n: Int) -> Bool {
+  var by = 2
+  while by * by <= n {
+    if n % by == 0 { return false }
+    by += 1
+  }
+  n > 1
+}
+
+fn main() {
+  for n in 0..20 {
+    if is_prime(n) { print(n) }
+  }
+}

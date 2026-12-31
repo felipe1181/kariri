@@ -15,6 +15,10 @@ name = "kariri"
 version = "0.1.0"
 
 [[package]]
+name = "kariri-runtime"
+version = "0.1.0"
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.113"
 source = "registry+https://github.com/rust-lang/crates.io-index"

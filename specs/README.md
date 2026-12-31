@@ -8,13 +8,14 @@ A spec says how a feature must behave and how to prove it works. It is written b
 | [0002](0002-type-checker.md) | Type checker | Done |
 | [0003](0003-agent-tools.md) | Tools for agents | In progress |
 | [0004](0004-ai-trial.md) | Trial with AI | In progress |
-| [0005](0005-native-binary.md) | Native binary | Draft |
+| [0005](0005-native-binary.md) | Native binary | In progress |
 | [0006](0006-services-and-data.md) | Services and data | Draft |
 | [0007](0007-ai-calls.md) | AI calls | Draft |
 | [0008](0008-concurrency.md) | Concurrency | Draft |
 | [0009](0009-raw-layer.md) | Low-level layer | Draft |
 | [0010](0010-cloud-packages.md) | Cloud packages | Draft |
 | [0011](0011-compiler-in-kariri.md) | Compiler in Kariri | Draft |
+| [0012](0012-intermediate-representation.md) | Intermediate representation | In progress |
 
 The [plan](../docs/plan.md) says who builds each part and when.
 

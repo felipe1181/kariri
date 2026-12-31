@@ -180,8 +180,14 @@ pub struct Binding {
     pub value: Expr,
 }
 
+/// Tells the expressions of a file apart, so that what the checker learns about
+/// each one can be kept outside the tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ExprId(pub usize);
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Expr {
+    pub id: ExprId,
     pub position: Position,
     pub kind: ExprKind,
 }

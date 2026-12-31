@@ -25,13 +25,14 @@ code() {
 }
 
 coverage() {
-  step cargo llvm-cov --locked --fail-under-lines 90 --fail-under-regions 90
-  step cargo llvm-cov report --lcov --output-path target/coverage.info
+  step cargo llvm-cov --locked --package kariri --package kariri-runtime --fail-under-lines 90 --fail-under-regions 90
+  step cargo llvm-cov report --package kariri --package kariri-runtime --lcov --output-path target/coverage.info
   step cargo run --quiet --locked --package crap -- target/coverage.info src
+  step cargo run --quiet --locked --package crap -- target/coverage.info runtime/src
 }
 
 duplication() {
-  step jscpd src tools tests --similarity=0.8 --threshold 3 --reporters console
+  step jscpd src runtime tools tests --similarity=0.8 --threshold 3 --reporters console
 }
 
 # Plants small errors in the changed code. At least 85% must make a test fail.
@@ -46,7 +47,7 @@ mutation() {
     return
   fi
   # Exit codes 2 and 3 mean that errors went unnoticed or a test never ended.
-  step cargo mutants --cap-lints=true --workspace --in-diff target/mutation/change.diff --output target/mutation ||
+  step cargo mutants --jobs 2 --cap-lints=true --workspace --in-diff target/mutation/change.diff --output target/mutation ||
     [[ $? == 2 || $? == 3 ]]
   if [[ ! -d "$results" ]]; then
     echo "the change has nothing to mutate"

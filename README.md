@@ -4,7 +4,7 @@
 
 A compiled, high-performance, open source programming language made in Cariri, Ceará, Brazil.
 
-> **Status: pre-alpha.** The project is just getting started. `kariri check` finds errors in syntax, names and types today; programs cannot run yet.
+> **Status: pre-alpha.** The project is just getting started. `kariri check` finds errors in syntax, names and types today, and `kariri run` and `kariri build` compile programs made of functions, numbers, `if` and loops.
 
 ## Goals
 
@@ -15,11 +15,12 @@ A compiled, high-performance, open source programming language made in Cariri, C
 
 ## Try it
 
-You need [Rust](https://www.rust-lang.org/tools/install).
+You need [Rust](https://www.rust-lang.org/tools/install) and, to run programs, [clang](https://releases.llvm.org/).
 
 ```sh
 git clone https://github.com/felipe1181/kariri.git
 cd kariri
+cargo run -- run examples/primes.kri
 cargo run -- check examples/tickets.kri
 ```
 
@@ -31,7 +32,7 @@ Kariri source files use the `.kri` extension. Learn the language in one page wit
 - [x] First version of the syntax
 - [x] Lexer and parser
 - [x] Type checking
-- [ ] Variables, functions, `if`, loops and `print`
+- [x] Variables, functions, `if`, loops and `print`
 - [ ] Native binary generation
 - [ ] Concurrency
 - [ ] WebAssembly

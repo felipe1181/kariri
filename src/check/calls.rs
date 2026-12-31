@@ -7,7 +7,7 @@ use super::mismatch::{mismatch, unwrapping};
 use super::signature::{Param, Signature};
 use super::symbols::{unknown, Declared};
 use super::ty::{Module, Ty};
-use super::{Checker, Want};
+use super::{Checker, Meaning, Want};
 use crate::ast::{Argument, Expr, ExprKind};
 use crate::diagnostic::{Diagnostic, Position, Result};
 
@@ -37,11 +37,12 @@ impl Checker<'_> {
     /// Calls something by its bare name.
     pub(super) fn call_name(
         &mut self,
-        position: Position,
+        callee: &Expr,
         name: &str,
         args: &[Argument],
         hint: Option<&Ty>,
     ) -> Result<Ty> {
+        let position = callee.position;
         if self.scopes.get(name).is_some() {
             return Err(Diagnostic::new(
                 position,
@@ -49,13 +50,15 @@ impl Checker<'_> {
             ));
         }
         if let Some(signature) = self.symbols.functions.get(name) {
-            self.record_call(position, name);
+            self.record_call(callee, name);
             return self.arguments(position, name, signature, args);
         }
         if FUNCTIONS.contains(&name) {
+            self.facts.set_meaning(callee.id, Meaning::Builtin);
             return self.builtin(position, name, args);
         }
         if let Some(Declared::Record(_) | Declared::Table(_)) = self.symbols.types.get(name) {
+            self.facts.set_meaning(callee.id, Meaning::Constructor);
             let signature = self.symbols.constructor(name);
             return self.arguments(position, name, &signature, args);
         }
@@ -68,6 +71,8 @@ impl Checker<'_> {
             .flat_map(|variant| variant.fields.clone())
             .collect::<Vec<_>>();
         let signature = self.symbols.by_field(&fields, Ty::Named(owner.to_string()));
+        let meaning = Meaning::Variant(owner.to_string());
+        self.facts.set_meaning(callee.id, meaning);
         self.arguments(position, name, &signature, args)
     }
 
@@ -122,10 +127,13 @@ impl Checker<'_> {
         }
     }
 
-    fn record_call(&mut self, position: Position, name: &str) {
+    fn record_call(&mut self, callee: &Expr, name: &str) {
+        self.facts.set_meaning(callee.id, Meaning::Function);
         self.effects.calls.insert(name.to_string());
         if self.in_atomic {
-            self.effects.atomic_calls.push((position, name.to_string()));
+            self.effects
+                .atomic_calls
+                .push((callee.position, name.to_string()));
         }
     }
 
@@ -162,6 +170,9 @@ impl Checker<'_> {
         for arg in args {
             let at = find_param(signature, &missing, arg)?;
             let param = missing.remove(at);
+            if let Some(at) = signature.params.iter().position(|p| p.name == param.name) {
+                self.facts.set_parameter(arg.value.id, at);
+            }
             self.expect(&arg.value, &param.ty)?;
         }
         match missing.into_iter().find(|param| param.required) {
@@ -209,7 +220,7 @@ impl Checker<'_> {
         let position = function.position;
         let (params, body) = match &function.kind {
             ExprKind::Lambda { params, body } => (params, body),
-            ExprKind::Name(name) => return self.function_name(position, name, &method.input),
+            ExprKind::Name(name) => return self.function_name(function, name, &method.input),
             _ => {
                 return Err(Diagnostic::new(
                     position,
@@ -234,11 +245,12 @@ impl Checker<'_> {
     }
 
     /// Checks a declared function passed by name, as in `list.map(double)`.
-    fn function_name(&mut self, position: Position, name: &str, input: &Ty) -> Result<Ty> {
+    fn function_name(&mut self, function: &Expr, name: &str, input: &Ty) -> Result<Ty> {
+        let position = function.position;
         let Some(signature) = self.symbols.functions.get(name) else {
             return Err(self.unknown_name(position, name));
         };
-        self.record_call(position, name);
+        self.record_call(function, name);
         match signature.params.as_slice() {
             [param] if input.fits(&param.ty) => Ok(signature.result.clone()),
             _ => Err(Diagnostic::new(

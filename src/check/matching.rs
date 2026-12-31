@@ -11,6 +11,7 @@ impl Checker<'_> {
     /// Checks a condition and leaves the names it finds in the open scope, so
     /// that `if x is some(y) && y > 0 { ... }` can use `y`.
     pub(super) fn condition(&mut self, condition: &Expr) -> Result<()> {
+        self.facts.set_type(condition.id, &Ty::Bool);
         match &condition.kind {
             ExprKind::Binary {
                 operator: Symbol::And,

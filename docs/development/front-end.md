@@ -31,7 +31,7 @@ Three rules keep it safe and clear:
 
 ## Type checker
 
-[`src/check/`](../../src/check) receives the syntax tree and returns a list of errors. It works in two passes:
+[`src/check/`](../../src/check) receives the syntax tree and returns a list of errors or, for a correct program, what it learned about it. It works in two passes:
 
 1. `symbols.rs` collects everything the file declares, so the order of declarations does not matter.
 2. Each declaration is checked on its own and reports its first error. One run shows every independent mistake, and no consequence of another.
@@ -42,9 +42,12 @@ Three rules keep it safe and clear:
 | `symbols.rs`, `names.rs`, `scope.rs` | What a name means at each point |
 | `items.rs`, `statements.rs`, `expressions.rs`, `operators.rs`, `matching.rs` | The rules for each part of the tree |
 | `calls.rs`, `builtins.rs`, `methods.rs` | Calls, functions of the language and members of its types |
+| `facts.rs` | What is handed over: the type of each expression and the meaning of each name |
 | `mismatch.rs`, `suggest.rs` | How to fix a wrong type or a mistyped name |
 
 An expression is checked knowing what the code around it wants. That is how `low` becomes a `Priority`, and how an ignored failure is noticed.
+
+The parser gives each expression a number, its `ExprId`. The facts are kept by that number, outside the tree, so the tree never changes after it is built.
 
 ## Adding a piece of syntax
 
@@ -67,4 +70,5 @@ New syntax must appear in an example. The tests damage every example at every ch
 - [`tests/syntax.rs`](../../tests/syntax.rs) uses the library from the outside: text in, tree or error out.
 - [`tests/types.rs`](../../tests/types.rs) does the same for names and types. It also checks that the guide is correct and short.
 - Unit tests beside the code are for what cannot be reached from outside, such as the command's arguments.
+- [`tests/facts.rs`](../../tests/facts.rs) checks what the type checker hands over.
 - [`tests/project.rs`](../../tests/project.rs) checks the repository itself: links, specs and skills.

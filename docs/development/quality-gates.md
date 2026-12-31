@@ -15,6 +15,8 @@ git config core.hooksPath .githooks
 cargo install --locked cargo-llvm-cov cargo-deny cargo-mutants@27.1.0 jscpd@5.5.0
 ```
 
+The tests run programs, so they also need [`clang`](https://releases.llvm.org/). The machines of CI already have it.
+
 The first line turns on the hooks: format, lints, documentation and tests run before each commit. The compiler version comes from [`rust-toolchain.toml`](../../rust-toolchain.toml).
 
 ## Gates in force
@@ -26,13 +28,14 @@ The first line turns on the hooks: format, lints, documentation and tests run be
 | Simple code | clippy | A function has over 60 lines or cognitive complexity above 15 | `clippy.toml` |
 | No crashes | clippy | Production code uses `unwrap`, `expect`, `panic`, `todo`, `unreachable`, unchecked indexing or `as` | `Cargo.toml` |
 | No silenced rule | clippy | Any `#[allow(...)]` appears | `Cargo.toml` |
-| No `unsafe` | rustc | `unsafe` appears | `Cargo.toml` |
+| `unsafe` only in the runtime | rustc, clippy | `unsafe` appears in the compiler, or in `runtime/` without a written reason | `Cargo.toml`, `runtime/Cargo.toml` |
 | Tests | cargo test, on Linux, macOS and Windows | A test fails | `tests/`, `src/` |
+| Same output | `tests/run.rs` | A test program shows, or ends with, something different with `kariri run` and with `kariri build` | `tests/run.rs` |
 | Repository | `tests/project.rs` | A link is broken, a spec lacks a section, or the skills differ between agents | `tests/project.rs` |
 | Guide | `tests/types.rs` | A program in the guide is wrong, or the guide passes 7,000 bytes, about 2,000 tokens | `tests/types.rs` |
 | Architecture | `tests/project.rs` | Modules depend on each other in a cycle, or code outside `src/main.rs` touches files, processes, the network or the terminal | `tests/project.rs` |
-| Coverage | cargo-llvm-cov | Less than 90% of lines or of regions is tested | `scripts/check.sh` |
-| Risk of change | `tools/crap` | A function has CRAP of 10 or more, or cyclomatic complexity above 8 | `tools/crap/src/main.rs` |
+| Coverage | cargo-llvm-cov | Less than 90% of lines or of regions is tested, in `src/` and `runtime/` together | `scripts/check.sh` |
+| Risk of change | `tools/crap` | A function of `src/` or `runtime/` has CRAP of 10 or more, or cyclomatic complexity above 8 | `tools/crap/src/main.rs` |
 | Duplication | jscpd | Over 3% of the lines repeat, counting code that is 80% alike | `scripts/check.sh` |
 | Mutation | cargo-mutants, in pull requests | The tests notice less than 85% of the errors planted in the changed code | `scripts/check.sh` |
 | Dependencies | cargo-deny | There is an advisory, a refused license or an unknown origin | `deny.toml` |
@@ -74,9 +77,7 @@ Measured on 2026-12-30, on all of `src/`. The mutation gate only sees the code t
 | --- | --- | --- |
 | Hostile input | Fuzzing crashes or hangs the compiler | 1.10 |
 | Arithmetic | An operation can overflow without being handled | 1.11 |
-| Two back ends | Cranelift and LLVM give different results | 2.8 |
 | Performance | A benchmark gets more than 5% slower | 2.9 |
-| `unsafe` in the runtime | It appears outside the runtime, or without a written reason | 3.1 |
 | Release | The signature or the origin does not match | 5.6 |
 
 Long tests will run every night and before each release, so that a pull request gets its answer within 10 minutes.

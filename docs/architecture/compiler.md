@@ -10,16 +10,14 @@ flowchart TB
   lexer -->|tokens| parser["Parser"]
   parser -->|syntax tree| types["Type checker"]
   types -->|typed tree| ir["Intermediate representation"]
-  ir -->|kariri run| cranelift["Cranelift: compiles fast"]
-  ir -->|kariri build| llvm["LLVM: fastest code"]
+  ir -->|run, build| llvm["LLVM text and clang"]
   ir -.->|later| wasm["WebAssembly"]
-  cranelift --> binary["Native binary"]
-  llvm --> binary
+  llvm --> binary["Native binary"]
   types --> check["kariri check"]
   types --> tools["context, fix, cost"]
 
   classDef planned stroke-dasharray: 5 4
-  class ir,cranelift,llvm,wasm,binary,tools planned
+  class wasm,tools planned
 ```
 
 | Step | What it does | Status |
@@ -27,19 +25,28 @@ flowchart TB
 | Lexer | Splits the text into tokens and tracks brackets, so that a line break inside `( )` is ignored | Works |
 | Parser | Builds the syntax tree and stops at the first error | Works |
 | Type checker | Resolves names, infers types and requires absences and failures to be handled. Each declaration reports its first error | Works |
-| Intermediate representation | Finds the owner of each value, removes copies, chooses stack or arena, and turns waiting tasks into state machines | Planned |
-| Cranelift and LLVM | Write machine code for arm64 and x86-64 | Planned |
+| Intermediate representation | Writes every decision about meaning once, so that every step after it agrees. Later steps on it remove copies, choose stack or arena, and turn waiting tasks into state machines. See its [spec](../../specs/0012-intermediate-representation.md) | Works for functions, `Int`, `Float`, `Bool`, `if` and loops. `kariri run` and `kariri build` use it |
+| LLVM | The compiler writes LLVM text, and `clang` turns it into machine code. The runtime goes inside each program | Works with what the step above covers |
 
-Two back ends serve two needs. Cranelift compiles quickly while you develop, and LLVM produces the code that goes to production. A gate will run both and compare the results.
+`kariri run` and `kariri build` use the same path, with fewer or more optimizations. The reasons for using only LLVM are in [decision 11](../decisions.md#11-only-llvm-through-its-text-format-and-clang).
 
 ## Modules today
 
-An arrow means "uses". The front end has no dependencies outside the standard library.
+An arrow means "uses". The compiler has no dependencies outside the standard library. The runtime, in [`runtime/`](../../runtime/src/lib.rs), is a crate of its own that `build.rs` compiles and the command carries.
 
 ```mermaid
 flowchart LR
   main["main.rs<br/>command"] --> check["check/<br/>names and types"]
   main --> parser["parser/<br/>grammar rules"]
+  lower["lower/<br/>tree to IR"] --> check
+  lower --> ir["ir/<br/>intermediate representation"]
+  lower --> ast
+  main --> lower
+  main --> llvm["llvm/<br/>IR to LLVM text"]
+  main --> clang["clang.rs<br/>arguments of clang"]
+  llvm --> ir
+  llvm --> diagnostic
+  ir --> diagnostic
   check --> ast
   check --> token
   check --> diagnostic
@@ -75,7 +82,7 @@ sequenceDiagram
   else The syntax is right
     Parser-->>Main: Syntax tree
     Main->>Check: check(items)
-    Check-->>Main: First error of each declaration, or none
+    Check-->>Main: First error of each declaration, or the facts
   end
   Main-->>User: Errors with line and fix, or "no errors"
 ```

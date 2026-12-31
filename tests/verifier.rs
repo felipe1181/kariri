@@ -1,0 +1,208 @@
+//! Checks that broken intermediate representation is refused.
+
+use kariri::diagnostic::Position;
+use kariri::ir::{
+    verify, BinaryOperator, Block, BlockId, Ending, Function, Instruction, Local, LocalId, Operand,
+    Operation, Program, Type, UnaryOperator,
+};
+
+const X: Operand = Operand::Local(LocalId(0));
+const Y: Operand = Operand::Local(LocalId(1));
+const RETURN: Ending = Ending::Return(None);
+
+/// A function with one `Int` parameter, `%0`, and one other `Int`, `%1`.
+fn function(blocks: Vec<Block>) -> Function {
+    let int = || Local {
+        name: None,
+        ty: Type::Int,
+    };
+    Function {
+        name: "f".to_string(),
+        params: 1,
+        result: None,
+        locals: vec![int(), int()],
+        blocks,
+    }
+}
+
+fn block(instructions: Vec<Instruction>, ending: Ending) -> Block {
+    Block {
+        instructions,
+        ending,
+    }
+}
+
+/// Assigns to `%1`.
+fn set(operation: Operation) -> Instruction {
+    Instruction {
+        target: Some(LocalId(1)),
+        operation,
+        position: Some(Position { line: 1, column: 1 }),
+    }
+}
+
+fn choose(then: usize, otherwise: usize) -> Ending {
+    Ending::If {
+        condition: Operand::Bool(true),
+        then: BlockId(then),
+        otherwise: BlockId(otherwise),
+    }
+}
+
+/// The reason to refuse a program with this one function.
+fn refusal(function: Function) -> String {
+    let functions = vec![function];
+    verify(&Program { functions }).map_or_else(|broken| broken.reason, |()| "accepted".into())
+}
+
+fn one(operation: Operation) -> String {
+    refusal(function(vec![block(vec![set(operation)], RETURN)]))
+}
+
+fn call(name: &str, args: Vec<Operand>) -> Operation {
+    let function = name.to_string();
+    Operation::Call { function, args }
+}
+
+#[test]
+fn a_value_must_exist_on_every_path() {
+    let zero = || set(Operation::Use(Operand::Int(0)));
+    let read = || block(vec![set(Operation::Use(Y))], RETURN);
+    let goto = |next| Ending::Goto(BlockId(next));
+    let on_one_side = vec![
+        block(vec![], choose(1, 2)),
+        block(vec![zero()], goto(2)),
+        read(),
+    ];
+    let missing = "%1 is read before it has a value";
+    assert_eq!(refusal(function(on_one_side)), missing);
+    assert_eq!(refusal(function(vec![read()])), missing);
+    let on_both_sides = vec![
+        block(vec![], choose(1, 2)),
+        block(vec![zero()], goto(3)),
+        block(vec![zero()], goto(3)),
+        read(),
+    ];
+    assert_eq!(refusal(function(on_both_sides)), "accepted");
+    let before_a_loop = vec![
+        block(vec![zero()], goto(1)),
+        block(vec![], choose(1, 2)),
+        read(),
+    ];
+    assert_eq!(refusal(function(before_a_loop)), "accepted");
+}
+
+/// Locals are followed in groups of 64, and the last one is in the second group.
+#[test]
+fn every_local_of_a_long_function_is_followed() {
+    let count = 70;
+    let assign = |local| Instruction {
+        target: Some(LocalId(local)),
+        ..set(Operation::Use(X))
+    };
+    let read = |local| set(Operation::Use(Operand::Local(LocalId(local))));
+    let long = |assigned: usize| {
+        let mut long = function(vec![
+            block(
+                (1..assigned).map(assign).collect(),
+                Ending::Goto(BlockId(1)),
+            ),
+            block((1..count).rev().map(read).collect(), RETURN),
+        ]);
+        let int = long.locals[0].clone();
+        long.locals = vec![int; count];
+        long
+    };
+    assert_eq!(refusal(long(count)), "accepted");
+    let missing = "%69 is read before it has a value";
+    assert_eq!(refusal(long(count - 1)), missing);
+}
+
+#[test]
+fn what_is_named_must_exist() {
+    let lost = Operand::Local(LocalId(9));
+    assert!(one(Operation::Use(lost)).contains("there is no %9"));
+    assert!(one(call("g", vec![])).contains("there is no such function"));
+    for ending in [Ending::Goto(BlockId(1)), choose(0, 1), choose(1, 0)] {
+        let found = refusal(function(vec![block(vec![], ending)]));
+        assert!(found.contains("there is no b1"), "{found}");
+    }
+    assert_eq!(refusal(function(vec![])), "it has no blocks");
+    let mut no_locals = function(vec![block(vec![], RETURN)]);
+    no_locals.locals.clear();
+    assert_eq!(refusal(no_locals), "a parameter has no local");
+}
+
+#[test]
+fn types_must_agree() {
+    let half = Operand::Float(0.5);
+    let yes = Operand::Bool(true);
+    for operation in [
+        Operation::Use(half),
+        Operation::Unary(UnaryOperator::Not, X),
+        Operation::Unary(UnaryOperator::Negate, yes),
+        Operation::Binary(BinaryOperator::Add, X, half),
+        Operation::Binary(BinaryOperator::Add, yes, yes),
+        Operation::Binary(BinaryOperator::Less, yes, yes),
+        Operation::Binary(BinaryOperator::Less, X, X),
+        call("f", vec![]),
+        call("f", vec![half]),
+        call("f", vec![X]),
+    ] {
+        let found = one(operation.clone());
+        assert!(
+            found.contains("do not agree") || found.contains("does not fit"),
+            "{operation}: {found}"
+        );
+    }
+    let wrong_condition = Ending::If {
+        condition: X,
+        then: BlockId(0),
+        otherwise: BlockId(0),
+    };
+    for ending in [wrong_condition, Ending::Return(Some(X))] {
+        let found = refusal(function(vec![block(vec![], ending)]));
+        assert!(found.contains("do not agree"), "{found}");
+    }
+}
+
+/// The result has the right place, so only the operands can be wrong.
+#[test]
+fn only_equality_compares_answers() {
+    let yes = Operand::Bool(true);
+    let compare = |operator| {
+        let mut compared = function(vec![block(
+            vec![set(Operation::Binary(operator, yes, yes))],
+            RETURN,
+        )]);
+        compared.locals[1].ty = Type::Bool;
+        refusal(compared)
+    };
+    assert_eq!(compare(BinaryOperator::Equal), "accepted");
+    assert_eq!(compare(BinaryOperator::NotEqual), "accepted");
+    assert!(compare(BinaryOperator::Less).contains("do not agree"));
+}
+
+#[test]
+fn what_can_stop_needs_a_position() {
+    for operation in [
+        Operation::Binary(BinaryOperator::Add, X, X),
+        Operation::Unary(UnaryOperator::Negate, X),
+    ] {
+        assert_eq!(one(operation.clone()), "accepted");
+        let without = Instruction {
+            position: None,
+            ..set(operation)
+        };
+        let found = refusal(function(vec![block(vec![without], RETURN)]));
+        assert!(found.contains("no position"), "{found}");
+    }
+}
+
+#[test]
+fn a_name_belongs_to_one_function() {
+    let same = || function(vec![block(vec![], RETURN)]);
+    let functions = vec![same(), same()];
+    let broken = verify(&Program { functions }).unwrap_err();
+    assert_eq!(broken.reason, "its name is used twice");
+}
