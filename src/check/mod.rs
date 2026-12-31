@@ -37,6 +37,7 @@ pub fn check(items: &[Item]) -> Result<Facts, Vec<Diagnostic>> {
     let mut effects = Vec::new();
     let mut facts = Facts::default();
     facts.set_functions(&symbols.functions);
+    facts.set_records(symbols.records());
     for item in items {
         let mut checker = Checker::new(&symbols);
         errors.extend(checker.item(item).err());

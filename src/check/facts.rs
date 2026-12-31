@@ -12,6 +12,7 @@ pub struct Facts {
     /// Where each argument goes in the parameters of what is called.
     arguments: BTreeMap<ExprId, usize>,
     functions: BTreeMap<String, Signature>,
+    records: BTreeMap<String, Signature>,
 }
 
 /// What a bare name refers to.
@@ -51,6 +52,15 @@ impl Facts {
     /// What a function of the file accepts and returns.
     pub fn function(&self, name: &str) -> Option<&Signature> {
         self.functions.get(name)
+    }
+
+    /// The fields of a record of the file, in the order they are declared.
+    pub fn record(&self, name: &str) -> Option<&Signature> {
+        self.records.get(name)
+    }
+
+    pub(super) fn set_records(&mut self, records: BTreeMap<String, Signature>) {
+        self.records = records;
     }
 
     pub(super) fn set_functions(&mut self, functions: &BTreeMap<&str, Signature>) {

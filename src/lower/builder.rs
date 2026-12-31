@@ -79,7 +79,9 @@ impl<'a> Builder<'a> {
         position: Option<Position>,
     ) {
         self.grow(match &operation {
-            Operation::Call { args, .. } => args.len() + 1,
+            Operation::Call { args: values, .. } | Operation::Record { fields: values, .. } => {
+                values.len() + 1
+            }
             _ => 1,
         });
         if let Some((_, instructions)) = &mut self.open {
