@@ -23,6 +23,9 @@ pub struct Program {
 pub struct Record {
     pub name: String,
     pub fields: Vec<Local>,
+    /// A record for each case, if this value is only one of them at a time.
+    /// Then the first field is the number of the case, and there is no other.
+    pub cases: Vec<RecordId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -96,6 +99,8 @@ impl Place {
 pub enum Step {
     /// The field of a record at this position.
     Field(usize),
+    /// What this case holds, which only code that confirmed the case can use.
+    Case(usize),
     /// The item of a list at this position, or counted from the end if it is
     /// below zero.
     Item(Operand),
@@ -136,6 +141,12 @@ pub enum Operation {
     /// Builds a record from the values of its fields, in order.
     Record {
         record: RecordId,
+        fields: Vec<Operand>,
+    },
+    /// Builds one of the cases of a record.
+    Case {
+        record: RecordId,
+        case: usize,
         fields: Vec<Operand>,
     },
     /// Builds a list from its items.

@@ -13,7 +13,11 @@ pub struct Facts {
     arguments: BTreeMap<ExprId, usize>,
     functions: BTreeMap<String, Signature>,
     records: BTreeMap<String, Signature>,
+    choices: BTreeMap<String, Cases>,
 }
+
+/// The variants of a type, in the order they are declared, and what each holds.
+pub type Cases = Vec<(String, Signature)>;
 
 /// What a bare name refers to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,6 +61,18 @@ impl Facts {
     /// The fields of a record of the file, in the order they are declared.
     pub fn record(&self, name: &str) -> Option<&Signature> {
         self.records.get(name)
+    }
+
+    /// The variants of a type of the file. Other types have none.
+    pub fn cases(&self, ty: &Ty) -> &[(String, Signature)] {
+        match ty {
+            Ty::Named(name) => self.choices.get(name).map_or(&[], Vec::as_slice),
+            _ => &[],
+        }
+    }
+
+    pub(super) fn set_choices(&mut self, choices: BTreeMap<String, Cases>) {
+        self.choices = choices;
     }
 
     pub(super) fn set_records(&mut self, records: BTreeMap<String, Signature>) {

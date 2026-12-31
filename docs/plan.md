@@ -30,7 +30,7 @@ These two tracks rarely touch the same files:
 | Language | Intermediate representation, code generation | `src/check/` and new compiler modules |
 | Tools and quality | Formatter, JSON output, guide, fuzzing, benchmarks, CI | `src/main.rs`, `src/format/`, `fuzz/`, `.github/` |
 
-**A good start today:** one person takes 2.5, which brings variants and `match` to programs that run. The other takes 1.10, which is small and shows how the front end works, and then 1.7 and 1.9.
+**A good start today:** one person takes 2.24, which brings absence and failures to programs that run. The other takes 1.10, which is small and shows how the front end works, and then 1.7 and 1.9.
 
 ## Stage 1. Tested syntax
 
@@ -87,25 +87,26 @@ Activities in green are done.
 | 2.2 | Lower functions, numbers, `if` and loops | M | 2.16 | Done | felipe1181 | [0012](../specs/0012-intermediate-representation.md) |
 | 2.3 | LLVM text, the runtime and `kariri run`, with `print` | L | 2.17, 2.21 | Done | felipe1181 | [0005](../specs/0005-native-binary.md) |
 | 2.4 | Text: `print`, `+`, comparisons and `to_str()` of numbers | M | 2.3 | Done | felipe1181 | [0005](../specs/0005-native-binary.md) |
-| 2.5 | Variants, `match`, `T?`, `T!` and `?` | M | 2.23 | Free | | [0005](../specs/0005-native-binary.md) |
+| 2.5 | Variants, `match` and `is` | M | 2.23 | Done | felipe1181 | [0005](../specs/0005-native-binary.md) |
 | 2.6 | Ownership: stack, reference counting and removal of copies | L | 2.23 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.7 | `kariri build` | S | 2.3 | Done | felipe1181 | [0005](../specs/0005-native-binary.md) |
 | 2.8 | Gate that compares the output of `run` and `build` | S | 2.7 | Done | felipe1181 | [0005](../specs/0005-native-binary.md) |
 | 2.9 | Five benchmarks against Rust, and the 5% gate | M | 2.6, 2.7, 2.19 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.10 | CI on Linux arm64 | S | 2.3 | Free | | none |
-| 2.11 | Run `test` blocks | M | 2.5 | Free | | [0005](../specs/0005-native-binary.md) |
+| 2.11 | Run `test` blocks | M | 2.24 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.12 | `kariri cost`: allocations, copies and size per function | M | 2.6 | Free | | [0003](../specs/0003-agent-tools.md) |
 | 2.13 | `raw`, `struct` and `extern "C"` | L | 2.6 | Free | | [0009](../specs/0009-raw-layer.md) |
 | 2.14 | `kariri guide <topic>`, with the list of methods taken from the checker | M | 1.8 | Free | | [0003](../specs/0003-agent-tools.md) |
 | 2.15 | `kariri init`, with short instructions for agents | S | 1.8 | Free | | [0003](../specs/0003-agent-tools.md) |
 | 2.16 | The checker hands over the type of each expression and the meaning of each name | M | 2.1 | Done | felipe1181 | [0012](../specs/0012-intermediate-representation.md) |
 | 2.17 | Decide how Cranelift passes the dependency gate: it is not used | S | 2.1 | Done | felipe1181 | [0005](../specs/0005-native-binary.md) |
-| 2.18 | Maps | M | 2.5 | Free | | [0005](../specs/0005-native-binary.md) |
+| 2.18 | Maps | M | 2.24 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.19 | Members of lists, maps and text, such as `map`, `sort` and `split` | L | 2.18 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.20 | `Money`, `Duration` and `Time` | M | 2.3 | Free | | [0005](../specs/0005-native-binary.md) |
 | 2.21 | Verify the intermediate representation before a back end receives it | S | 2.2 | Done | felipe1181 | [0012](../specs/0012-intermediate-representation.md) |
 | 2.22 | Records: create, read and change fields | M | 2.4 | Done | felipe1181 | [0005](../specs/0005-native-binary.md) |
 | 2.23 | Lists: create, change and go through, with verified access | M | 2.22 | Done | felipe1181 | [0005](../specs/0005-native-binary.md) |
+| 2.24 | `T?`, `T!` and `?` | M | 2.5 | Free | | [0005](../specs/0005-native-binary.md) |
 
 The way to the first program that runs:
 
@@ -116,13 +117,13 @@ flowchart LR
   b3 --> b4["2.4 Text"] --> b22["2.22 Records"] --> b23["2.23 Lists"]
   b3 --> b7["2.7 kariri build"]
   b23 --> b6["2.6 Ownership"]
-  b23 --> b5["2.5 Variants"] --> b18["2.18 Maps"] --> b19["2.19 Members"]
+  b23 --> b5["2.5 Variants"] --> b24["2.24 T? and T!"] --> b18["2.18 Maps"] --> b19["2.19 Members"]
   b6 --> b9["2.9 Benchmarks"]
   b7 --> b9
   b19 --> b9
 
   classDef done fill:#d9f2e3,stroke:#2f855a,color:#1a202c
-  class b1,b2,b3,b4,b7,b16,b17,b21,b22,b23 done
+  class b1,b2,b3,b4,b5,b7,b16,b17,b21,b22,b23 done
 ```
 
 ## Stage 3. Service

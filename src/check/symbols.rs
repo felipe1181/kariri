@@ -1,6 +1,7 @@
 //! Everything a file declares, collected before any body is checked.
 
 use super::builtins::FUNCTIONS;
+use super::facts::Cases;
 use super::signature::{Param, Signature};
 use super::suggest::closest;
 use super::ty::Ty;
@@ -334,6 +335,18 @@ impl<'a> Symbols<'a> {
         records
             .map(|(name, _)| (name.to_string(), self.constructor(name)))
             .collect()
+    }
+
+    /// What it takes to build each variant of the file, by the type it is of.
+    pub fn choices(&self) -> BTreeMap<String, Cases> {
+        let mut choices = BTreeMap::new();
+        for name in self.types.keys() {
+            let result = || Ty::Named(name.to_string());
+            let variants = self.variants(name).iter();
+            let cases = variants.map(|v| (v.name.clone(), self.by_field(&v.fields, result())));
+            choices.insert(name.to_string(), cases.collect());
+        }
+        choices
     }
 
     /// A change to rows of a table: any fields except the `id`.

@@ -33,7 +33,11 @@ impl Display for Record {
             None => field.ty.to_string(),
         };
         let fields: Vec<String> = self.fields.iter().map(field).collect();
-        write!(f, "{}({})", self.name, fields.join(", "))
+        write!(f, "{}({})", self.name, fields.join(", "))?;
+        let cases = self.cases.iter().enumerate();
+        cases
+            .into_iter()
+            .try_for_each(|(at, case)| write!(f, " #{at} {case}"))
     }
 }
 
@@ -92,6 +96,11 @@ impl Display for Operation {
             Self::Push(place, value) => write!(f, "push {place}, {value}"),
             Self::List { list, items } => write!(f, "{list}[{}]", separated(items)),
             Self::Range { list, first, end } => write!(f, "{list}[{first}..{end}]"),
+            Self::Case {
+                record,
+                case,
+                fields,
+            } => write!(f, "{record}#{case}({})", separated(fields)),
             Self::Record { record, fields } => write!(f, "{record}({})", separated(fields)),
             Self::Call { function, args } => write!(f, "call {function}({})", separated(args)),
         }
@@ -108,6 +117,7 @@ impl Display for Place {
         write!(f, "{}", self.local)?;
         self.path.iter().try_for_each(|step| match step {
             Step::Field(field) => write!(f, ".{field}"),
+            Step::Case(case) => write!(f, "#{case}"),
             Step::Item(at) => write!(f, "[{at}]"),
         })
     }

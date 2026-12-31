@@ -108,10 +108,13 @@ impl<'a> Lowerer<'a> {
         let after = self.builder.label();
         self.builder.goto(test);
         self.builder.begin(test);
-        self.branch(condition, inside, after)?;
-        self.builder.begin(inside);
         self.loops.push(Loop { next: test, after });
-        self.block(body)?;
+        // The body can use the names that the condition finds.
+        self.scoped(|lowerer| {
+            lowerer.branch(condition, inside, after)?;
+            lowerer.builder.begin(inside);
+            lowerer.block(body)
+        })?;
         self.loops.pop();
         self.builder.goto(test);
         self.builder.begin(after);

@@ -53,6 +53,9 @@ impl Checker<'_> {
                     self.complete(otherwise, ty);
                 }
             }
+            (ExprKind::Match { arms, .. }, _) => {
+                arms.iter().for_each(|(_, body)| self.complete(body, ty));
+            }
             (ExprKind::Binary { left, right, .. }, _) => {
                 self.complete(left, ty);
                 self.complete(right, ty);

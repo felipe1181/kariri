@@ -1,6 +1,6 @@
 //! Lowers expressions.
 
-use super::{cannot_run_yet, default_name, mistake, record_owner, Label, Lowerer};
+use super::{cannot_run_yet, default_name, mistake, record_owner, variant_owner, Label, Lowerer};
 use crate::ast::{Argument, Block, Expr, ExprKind};
 use crate::check::signature::Signature;
 use crate::check::ty::Ty;
@@ -69,12 +69,16 @@ impl<'a> Lowerer<'a> {
             }
             ExprKind::Bool(value) => Ok(Computed::Operand(Operand::Bool(*value))),
             ExprKind::Text(text) => Ok(Computed::Operation(Operation::Text(text.clone()), None)),
-            ExprKind::Name(name) => self.name(expr, name).map(Computed::Operand),
+            ExprKind::Name(name) => match self.facts.meaning(expr.id) {
+                Some(Meaning::Variant(owner)) => self.variant(expr.position, owner, name, &[]),
+                _ => self.name(expr, name).map(Computed::Operand),
+            },
             ExprKind::Unary { operator, value } => self.unary(expr, *operator, value),
             ExprKind::Binary {
                 operator: Symbol::And | Symbol::Or,
                 ..
-            } => self.answer(expr),
+            }
+            | ExprKind::Is { .. } => self.scoped(|lowerer| lowerer.answer(expr)),
             ExprKind::Binary {
                 operator: Symbol::Range,
                 left,
@@ -104,6 +108,7 @@ impl<'a> Lowerer<'a> {
                 then,
                 otherwise,
             } => self.if_value(expr, condition, then, otherwise.as_deref()),
+            ExprKind::Match { value, arms } => self.match_value(expr, value, arms),
             _ => Err(cannot_run_yet(position, unsupported(&expr.kind))),
         }
     }
@@ -229,7 +234,7 @@ impl<'a> Lowerer<'a> {
         Ok(self.builder.read(copy))
     }
 
-    /// Gives `true` or `false` from an expression made of `&&` and `||`.
+    /// Gives `true` or `false` from an expression made of `&&`, `||` and `is`.
     fn answer(&mut self, expr: &'a Expr) -> Result<Computed> {
         let answer = self.builder.local(None, Type::Bool);
         let yes = self.builder.label();
@@ -267,6 +272,7 @@ impl<'a> Lowerer<'a> {
                 operator: Symbol::Bang,
                 value,
             } => self.branch(value, no, yes),
+            ExprKind::Is { value, pattern } => self.branch_is(value, pattern, yes, no),
             _ => {
                 let condition = self.operand(condition)?;
                 self.builder.end(Ending::If {
@@ -292,10 +298,14 @@ impl<'a> Lowerer<'a> {
         let yes = self.builder.label();
         let no = self.builder.label();
         let after = self.builder.label();
-        self.branch(condition, yes, no)?;
-        self.builder.begin(yes);
-        let value = self.block(then)?;
-        self.arrive(result, value, after);
+        // The block can use the names that the condition finds.
+        self.scoped(|lowerer| {
+            lowerer.branch(condition, yes, no)?;
+            lowerer.builder.begin(yes);
+            let value = lowerer.block(then)?;
+            lowerer.arrive(result, value, after);
+            Ok(())
+        })?;
         self.builder.begin(no);
         let value = match otherwise {
             Some(otherwise) => self.value(otherwise)?,
@@ -308,8 +318,9 @@ impl<'a> Lowerer<'a> {
         }))
     }
 
-    /// Ends one side of an `if`, with its value in the place both sides share.
-    fn arrive(&mut self, result: Option<LocalId>, value: Option<Operand>, after: Label) {
+    /// Ends one side of an `if` or `match`, with its value in the place that
+    /// all sides share.
+    pub(super) fn arrive(&mut self, result: Option<LocalId>, value: Option<Operand>, after: Label) {
         if let (Some(result), Some(value)) = (result, value) {
             self.builder.assign(result, value);
         }
@@ -336,6 +347,7 @@ impl<'a> Lowerer<'a> {
         match meaning {
             Some(Meaning::Function) => self.call_function(position, name, args),
             Some(Meaning::Constructor) => self.construct(position, name, args),
+            Some(Meaning::Variant(owner)) => self.variant(position, owner, name, args),
             _ => Err(cannot_run_yet(position, &format!("`{name}`"))),
         }
     }
@@ -374,6 +386,30 @@ impl<'a> Lowerer<'a> {
         };
         let fields = self.arguments(position, &record_owner(name), signature, args)?;
         let build = Operation::Record { record, fields };
+        Ok(Computed::Operation(build, None))
+    }
+
+    fn variant(
+        &mut self,
+        position: Position,
+        owner: &str,
+        name: &str,
+        args: &'a [Argument],
+    ) -> Result<Computed> {
+        let ty = Ty::Named(owner.to_string());
+        let mut cases = self.facts.cases(&ty).iter().enumerate();
+        let Some((case, (_, signature))) = cases.find(|(_, (case, _))| case == name) else {
+            return Err(mistake(position, "a variant was not declared"));
+        };
+        let Type::Record(record) = self.types.of(&ty, position)? else {
+            return Err(mistake(position, "this is not a variant"));
+        };
+        let fields = self.arguments(position, &variant_owner(owner, name), signature, args)?;
+        let build = Operation::Case {
+            record,
+            case,
+            fields,
+        };
         Ok(Computed::Operation(build, None))
     }
 
@@ -438,7 +474,9 @@ pub(super) fn is_simple(expr: &Expr) -> bool {
         | ExprKind::Decimal(_)
         | ExprKind::Bool(_)
         | ExprKind::Text(_) => true,
-        ExprKind::Field { value, .. } | ExprKind::Unary { value, .. } => is_simple(value),
+        ExprKind::Field { value, .. }
+        | ExprKind::Unary { value, .. }
+        | ExprKind::Is { value, .. } => is_simple(value),
         ExprKind::Index { value, index } => is_simple(value) && is_simple(index),
         ExprKind::Binary { left, right, .. } => is_simple(left) && is_simple(right),
         ExprKind::List(items) => items.iter().all(is_simple),
@@ -476,8 +514,6 @@ fn unsupported(kind: &ExprKind) -> &'static str {
         ExprKind::Map(_) => "a map",
         ExprKind::Tuple(_) => "a tuple",
         ExprKind::Field { .. } => "a field",
-        ExprKind::Is { .. } => "`is`",
-        ExprKind::Match { .. } => "`match`",
         ExprKind::Try(_) => "`?`",
         ExprKind::Atomic(_) => "`atomic`",
         _ => "this expression",

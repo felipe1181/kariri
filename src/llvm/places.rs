@@ -23,6 +23,7 @@ impl Writer<'_> {
         for step in &place.path {
             (ty, address) = match *step {
                 Step::Field(field) => self.field(ty, &address, field),
+                Step::Case(case) => self.case(ty, &address, case),
                 Step::Item(at) => {
                     let list = self.block(ty, &address, purpose);
                     self.item(ty, &list, at, position)
@@ -43,6 +44,18 @@ impl Writer<'_> {
         let record = self.context.records.get(at);
         let found = record.and_then(|record| record.fields.get(field));
         (found.map_or(ty, |field| field.ty), address)
+    }
+
+    /// What a case holds is after the number of the case.
+    fn case(&mut self, ty: Type, address: &str, case: usize) -> (Type, String) {
+        let (_, address) = self.field(ty, address, 1);
+        let Type::Record(RecordId(at)) = ty else {
+            // The verifier has refused it.
+            return (ty, address);
+        };
+        let cases = self.context.records.get(at).map(|record| &record.cases);
+        let found = cases.and_then(|cases| cases.get(case)).copied();
+        (found.map_or(ty, Type::Record), address)
     }
 
     /// The address of the block of a list.

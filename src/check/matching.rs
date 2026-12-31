@@ -44,6 +44,9 @@ impl Checker<'_> {
             self.scopes.close();
             result = self.join(body.position, result, arm)?;
         }
+        for (_, body) in arms {
+            self.complete(body, &result);
+        }
         if let Some(missing) = self.missing(&ty, arms) {
             return Err(Diagnostic::new(
                 value.position,

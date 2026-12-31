@@ -365,6 +365,113 @@ fn a_tree_is_a_value() {
     );
 }
 
+const SHAPES: &str = "
+type Level = low | mid | high
+type Shape = dot | circle(r: Float) | box(w: Int, h: Int = w * 2) | group(name: Str, all: [Shape])
+type Card = { shape: Shape, level: Level = mid }
+fn area(shape: Shape) -> Float {
+  match shape {
+    dot => 0.0
+    circle(r) => r * r * 3
+    box(_, 5) => 5.5
+    box(w, h) => if w * h > 10 { 10.5 } else { 1.5 }
+    group(_, all) => {
+      var total = 0.0
+      for shape in all { total += area(shape) }
+      total
+    }
+  }
+}
+";
+
+#[test]
+fn a_match_runs_the_first_line_that_fits() {
+    let source = "fn name(n: Int) -> Str {
+           match n {
+             1 => \"one\"
+             2 => \"two\"
+             other => other.to_str() + \"!\"
+           }
+         }
+         fn rank(level: Level) -> Int {
+           match level {
+             low => 1
+             mid => { return 20 }
+             high => 3
+           }
+         }
+         fn main() {
+           print(area(dot))\nprint(area(circle(r: 2)))\nprint(area(box(w: 1, h: 5)))
+           print(area(box(w: 3)))\nprint(area(box(w: 1)))
+           print(area(group(name: \"g\", all: [dot, circle(r: 1), box(w: 1)])))
+           print(name(1) + name(2) + name(7))
+           print(rank(low))\nprint(rank(mid))\nprint(rank(high))
+           match \"b\" {
+             \"a\" => print(1)
+             \"b\" => print(2)
+             _ => print(3)
+           }
+           let empty = match 1 == 1 {
+             true => []
+             false => [1]
+           }
+           print(empty.len)
+         }";
+    let source = format!("{SHAPES}{source}");
+    shows(
+        "match",
+        &source,
+        "0.0 12.0 5.5 10.5 1.5 4.5 onetwo7! 1 20 3 2 0",
+    );
+}
+
+#[test]
+fn a_variant_is_a_value() {
+    let source = "fn main() {
+           var a = group(name: \"g\", all: [dot])
+           let old = a
+           var both = [a, a]
+           both[0] = box(w: 1)
+           print(both[1] == a)\nprint(both[0] == a)\nprint(both[0] == box(w: 1, h: 3))
+           if a is group(_, all) {
+             var more = all
+             more.push(dot)
+             a = group(name: \"g\", all: more)
+           }
+           print(a == old)\nprint(old == group(name: \"g\", all: [dot]))
+           var card = Card(shape: a)
+           let before = card
+           card.level = high
+           print(card == before)\nprint(card.shape == before.shape)
+           print(before.level == mid)
+         }";
+    let source = format!("{SHAPES}{source}");
+    shows(
+        "variants",
+        &source,
+        "true false false false true false true true",
+    );
+}
+
+#[test]
+fn a_condition_can_ask_for_a_variant() {
+    let source = "fn main() {
+           let n = 9
+           let shape = box(w: 1)
+           if shape is box(n, h) && h > n { print(n + h) } else { print(n) }
+           if shape is box(n, 3) { print(n) } else { print(n) }
+           print(shape is dot || shape is box(_, 2))\nprint(!(shape is dot))
+           var i = 0
+           while i is 0 || i is 1 { i += 1 }
+           print(i)
+           var now = circle(r: 1)
+           while now is circle(r) && r < 3 { now = circle(r: r + 1) }
+           print(area(now))
+         }";
+    let source = format!("{SHAPES}{source}");
+    shows("is", &source, "3 9 true true 2 27.0");
+}
+
 #[test]
 fn an_empty_list_takes_the_type_around_it() {
     shows(

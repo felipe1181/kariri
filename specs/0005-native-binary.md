@@ -1,7 +1,7 @@
 # 0005. Native binary
 
 **Status:** In progress\
-**Activities:** 2.3 to 2.9, 2.11, 2.17 to 2.20, 2.22 and 2.23
+**Activities:** 2.3 to 2.9, 2.11, 2.17 to 2.20 and 2.22 to 2.24
 
 ## Problem
 

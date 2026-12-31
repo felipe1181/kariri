@@ -21,7 +21,7 @@ Usage:
   kariri --help            Show this help
 
 Pre-alpha: run and build need clang, and work for functions with numbers, text,
-records, lists, if and loops.";
+records, variants, lists, if, match and loops.";
 
 const GUIDE: &str = include_str!("../docs/guide.md");
 

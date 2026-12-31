@@ -55,6 +55,7 @@ fn a_value_has_the_type_that_was_found() {
         ("let a: [Int]? = []", "[Int]"),
         ("let a: [Int]? = if true { [] } else { none }", "[Int]?"),
         ("let a: [Float] = [1, 2]", "[Float]"),
+        ("let a: [Int]? = match 1 { 1 => []\n _ => none }", "[Int]?"),
     ] {
         let (body, facts) = body(line);
         assert_eq!(ty(&facts, last_value(body).id), expected, "{line}");

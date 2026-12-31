@@ -4,7 +4,7 @@
 
 A compiled, high-performance, open source programming language made in Cariri, Ceará, Brazil.
 
-> **Status: pre-alpha.** The project is just getting started. `kariri check` finds errors in syntax, names and types today, and `kariri run` and `kariri build` compile programs made of functions, numbers, text, records, lists, `if` and loops.
+> **Status: pre-alpha.** The project is just getting started. `kariri check` finds errors in syntax, names and types today, and `kariri run` and `kariri build` compile programs made of functions, numbers, text, records, variants, lists, `if`, `match` and loops.
 
 ## Goals
 

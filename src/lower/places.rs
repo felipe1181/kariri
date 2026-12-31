@@ -69,21 +69,31 @@ impl<'a> Lowerer<'a> {
                 place.path.push(Step::Item(at));
                 Ok(place)
             }
-            _ => self.whole(expr, keep),
+            _ => self.kept(expr, keep),
         }
     }
 
-    fn whole(&mut self, expr: &'a Expr, keep: Keep) -> Result<Place> {
-        let mut value = self.operand(expr)?;
+    fn kept(&mut self, expr: &'a Expr, keep: Keep) -> Result<Place> {
+        let mut place = self.whole(expr)?;
         if keep == Keep::All {
-            value = self.settled(value, expr)?;
+            let value = self.builder.read(place.local);
+            let value = self.settled(value, expr)?;
+            place.local = value.local().unwrap_or(place.local);
         }
+        Ok(place)
+    }
+
+    /// Finds where a whole value is.
+    pub(super) fn whole(&mut self, expr: &'a Expr) -> Result<Place> {
+        let value = self.operand(expr)?;
         let Some(ty) = self.ty(expr.id, expr.position)? else {
             return Err(mistake(expr.position, "a value is missing"));
         };
-        // Only code that never runs gives a constant here.
-        let local = value.local();
-        let local = local.unwrap_or_else(|| self.builder.local(None, ty));
+        let local = value.local().unwrap_or_else(|| {
+            let local = self.builder.local(None, ty);
+            self.builder.assign(local, value);
+            local
+        });
         let path = Vec::new();
         Ok(Place { local, path })
     }

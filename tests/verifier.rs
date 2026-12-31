@@ -239,12 +239,62 @@ fn records() -> Vec<Record> {
                 ty: *ty,
             })
             .collect(),
+        cases: Vec::new(),
     };
     let inner = Type::Record(RecordId(0));
     vec![
         record("Inner", &[Type::Int, Type::Text]),
         record("Outer", &[inner]),
+        Record {
+            cases: vec![RecordId(0), RecordId(1)],
+            ..record("Either", &[Type::Int])
+        },
     ]
+}
+
+/// The number of a case and what it holds always go together.
+#[test]
+fn a_case_holds_what_it_declares() {
+    let one = Operand::Int(1);
+    let either = RecordId(2);
+    let at = |path: &[Step]| Place {
+        local: LocalId(0),
+        path: path.to_vec(),
+    };
+    let build = |record, case, fields: &[Operand]| Operation::Case {
+        record,
+        case,
+        fields: fields.to_vec(),
+    };
+    let wrong = "the types do not agree";
+    let (field, case) = (Step::Field(0), Step::Case(0));
+    let (int, ty) = (Some(Type::Int), Some(Type::Record(either)));
+    for (operation, result, expected) in [
+        (Operation::Get(at(&[field])), int, "accepted"),
+        (Operation::Get(at(&[case, field])), int, "accepted"),
+        (Operation::Get(at(&[field, case])), int, "only a record has"),
+        (
+            Operation::Get(at(&[Step::Case(2)])),
+            int,
+            "r2 has no case 2",
+        ),
+        (Operation::Set(at(&[case, field]), one), None, "accepted"),
+        (Operation::Set(at(&[field]), one), None, "cannot change"),
+        (build(either, 0, &[one]), ty, wrong),
+        (build(either, 2, &[]), ty, "r2 has no case 2"),
+        (build(RecordId(0), 0, &[]), ty, "r0 has no case 0"),
+        (
+            Operation::Record {
+                record: either,
+                fields: vec![one],
+            },
+            ty,
+            wrong,
+        ),
+    ] {
+        let found = with(Type::Record(either), operation.clone(), result);
+        assert!(found.contains(expected), "{operation}: {found}");
+    }
 }
 
 /// `l0` holds numbers and `l1` holds records.
@@ -308,7 +358,7 @@ fn records_have_the_fields_they_declare() {
         (build(inner, &[one]), Some(Type::Record(inner)), wrong),
         (build(inner, &[one, one]), Some(Type::Record(inner)), wrong),
         (build(outer, &[all]), Some(Type::Record(outer)), wrong),
-        (build(RecordId(2), &[]), int, "there is no r2"),
+        (build(RecordId(3), &[]), int, "there is no r3"),
         (equal(BinaryOperator::Equal), Some(Type::Bool), "accepted"),
         (equal(BinaryOperator::Less), Some(Type::Bool), wrong),
         (equal(BinaryOperator::Add), Some(Type::Record(outer)), wrong),
@@ -442,16 +492,19 @@ fn an_item_is_reached_only_with_a_position_and_values() {
 /// Otherwise a record could hold itself, and have no end.
 #[test]
 fn a_record_holds_only_those_before_it() {
-    let mut records = records();
-    records.reverse();
-    let program = Program {
-        records,
-        lists: Vec::new(),
-        functions: Vec::new(),
-    };
-    let broken = verify(&program).unwrap_err();
-    assert_eq!(broken.function, "Outer");
-    assert_eq!(broken.reason, "it holds a record that comes later");
+    for ids in [[1, 0].as_slice(), &[2, 0, 1]] {
+        let known = records();
+        let records: Vec<Record> = ids.iter().map(|id| known[*id].clone()).collect();
+        let records_first = records[0].name.clone();
+        let program = Program {
+            records,
+            lists: Vec::new(),
+            functions: Vec::new(),
+        };
+        let broken = verify(&program).unwrap_err();
+        assert_eq!(broken.function, records_first);
+        assert_eq!(broken.reason, "it holds a record that comes later");
+    }
 }
 
 /// A change to one field needs the others to have a value.

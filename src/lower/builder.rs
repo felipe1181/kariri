@@ -92,7 +92,8 @@ impl<'a> Builder<'a> {
         self.grow(match &operation {
             Operation::Call { args: values, .. }
             | Operation::List { items: values, .. }
-            | Operation::Record { fields: values, .. } => values.len() + 1,
+            | Operation::Record { fields: values, .. }
+            | Operation::Case { fields: values, .. } => values.len() + 1,
             _ => 1,
         });
         if let Some((_, instructions)) = &mut self.open {

@@ -20,7 +20,9 @@ type Result<T> = std::result::Result<T, String>;
 pub fn verify(program: &Program) -> std::result::Result<(), Broken> {
     for (at, record) in program.records.iter().enumerate() {
         let is_before = |ty| !matches!(ty, Type::Record(RecordId(id)) if id >= at);
-        if !record.fields.iter().all(|field| is_before(field.ty)) {
+        let cases = record.cases.iter().map(|case| Type::Record(*case));
+        let mut held = record.fields.iter().map(|field| field.ty).chain(cases);
+        if !held.all(is_before) {
             return Err(Broken {
                 function: record.name.clone(),
                 reason: "it holds a record that comes later".to_string(),
@@ -107,9 +109,15 @@ impl Verifier<'_> {
                 agree(is_number(ty) || matches!(ty, Type::Bool | Type::Text))?;
                 Ok(None)
             }
-            Operation::Record { record, fields } => {
-                self.each_fits(fields, &self.record(*record)?.fields)?;
-                Ok(Some(Type::Record(*record)))
+            Operation::Record { record, fields } => self.whole_record(*record, fields).map(Some),
+            Operation::Case {
+                record,
+                case,
+                fields,
+            } => {
+                let ty = Type::Record(*record);
+                self.whole_record(self.case(ty, *case)?, fields)?;
+                Ok(Some(ty))
             }
             Operation::List { list, items } => {
                 self.each_is(items, self.item(*list)?)?;
@@ -131,29 +139,42 @@ impl Verifier<'_> {
             }
             Operation::Set(place, value) => {
                 agree(self.place(place)? == self.operand(*value)?)?;
+                self.keeps_its_case(place)?;
                 Ok(None)
             }
-            Operation::Unary(operator, value) => {
-                let ty = self.operand(*value)?;
-                agree(match operator {
-                    UnaryOperator::Negate => is_number(ty),
-                    UnaryOperator::Not => ty == Type::Bool,
-                })?;
-                Ok(Some(ty))
-            }
+            Operation::Unary(operator, value) => self.unary(*operator, *value).map(Some),
             Operation::Binary(operator, left, right) => {
                 let ty = self.operand(*left)?;
                 agree(ty == self.operand(*right)?)?;
                 binary_result(*operator, ty).map(Some)
             }
-            Operation::Call { function, args } => {
-                let Some(called) = self.functions.get(function.as_str()) else {
-                    return Err("there is no such function".to_string());
-                };
-                self.each_fits(args, called.locals.get(..called.params).unwrap_or_default())?;
-                Ok(called.result)
-            }
+            Operation::Call { function, args } => self.call(function, args),
         }
+    }
+
+    fn unary(&self, operator: UnaryOperator, value: Operand) -> Result<Type> {
+        let ty = self.operand(value)?;
+        agree(match operator {
+            UnaryOperator::Negate => is_number(ty),
+            UnaryOperator::Not => ty == Type::Bool,
+        })?;
+        Ok(ty)
+    }
+
+    fn call(&self, function: &str, args: &[Operand]) -> Result<Option<Type>> {
+        let Some(called) = self.functions.get(function) else {
+            return Err("there is no such function".to_string());
+        };
+        self.each_fits(args, called.locals.get(..called.params).unwrap_or_default())?;
+        Ok(called.result)
+    }
+
+    /// A record with cases is built only by choosing one.
+    fn whole_record(&self, id: RecordId, fields: &[Operand]) -> Result<Type> {
+        let record = self.record(id)?;
+        agree(record.cases.is_empty())?;
+        self.each_fits(fields, &record.fields)?;
+        Ok(Type::Record(id))
     }
 
     /// Confirms that there is one value for each slot, with its type.
@@ -183,6 +204,32 @@ impl Verifier<'_> {
         }
     }
 
+    fn case(&self, ty: Type, at: usize) -> Result<RecordId> {
+        let Type::Record(record) = ty else {
+            return Err("only a record has cases".to_string());
+        };
+        let case = self.record(record)?.cases.get(at).copied();
+        case.ok_or_else(|| format!("{record} has no case {at}"))
+    }
+
+    /// The number of the case must agree with what the value holds, so it
+    /// changes only with the whole value.
+    fn keeps_its_case(&self, place: &Place) -> Result<()> {
+        let Some((Step::Field(_), path)) = place.path.split_last() else {
+            return Ok(());
+        };
+        let owner = Place {
+            local: place.local,
+            path: path.to_vec(),
+        };
+        match self.place(&owner)? {
+            Type::Record(record) if !self.record(record)?.cases.is_empty() => {
+                Err("the number of a case cannot change".to_string())
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn field_of(&self, ty: Type, at: usize) -> Result<Type> {
         let Type::Record(record) = ty else {
             return Err("only a record has fields".to_string());
@@ -202,6 +249,7 @@ impl Verifier<'_> {
         for step in &place.path {
             ty = match step {
                 Step::Field(at) => self.field_of(ty, *at)?,
+                Step::Case(at) => Type::Record(self.case(ty, *at)?),
                 Step::Item(at) => {
                     self.each_is(&[*at], Type::Int)?;
                     self.item_of(ty)?
@@ -391,7 +439,8 @@ impl Usage {
                 }
                 Operation::Call { args: values, .. }
                 | Operation::List { items: values, .. }
-                | Operation::Record { fields: values, .. } => {
+                | Operation::Record { fields: values, .. }
+                | Operation::Case { fields: values, .. } => {
                     values.iter().for_each(|value| usage.read(*value));
                 }
                 Operation::Get(place) | Operation::Length(place) => usage.reach(place),
@@ -463,6 +512,7 @@ fn can_stop(operation: &Operation, result: Option<Type>) -> bool {
         | Operation::ToText(_)
         | Operation::Print(_)
         | Operation::Record { .. }
+        | Operation::Case { .. }
         | Operation::List { .. }
         | Operation::Range { .. }
         | Operation::Call { .. } => false,

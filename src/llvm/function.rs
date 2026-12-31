@@ -153,7 +153,12 @@ impl<'a> Writer<'a> {
             }
             Operation::Call { function, args } => self.call(function, args, instruction.target),
             Operation::Record { fields, .. } => {
-                self.record(fields, instruction.target);
+                self.record(fields, &[], instruction.target);
+                None
+            }
+            Operation::Case { case, fields, .. } => {
+                self.case_number(*case, instruction.target);
+                self.record(fields, &[Step::Case(*case)], instruction.target);
                 None
             }
             Operation::List { list, items } => Some(self.list(*list, items)),
@@ -312,13 +317,20 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// Writes each field in its place in the target.
-    fn record(&mut self, fields: &[Operand], target: Option<LocalId>) {
+    fn case_number(&mut self, case: usize, target: Option<LocalId>) {
+        if let Some(LocalId(at)) = target {
+            self.line(&format!("store i64 {case}, ptr %l{at}"));
+        }
+    }
+
+    /// Writes each field in its place in the target, after some steps.
+    fn record(&mut self, fields: &[Operand], steps: &[Step], target: Option<LocalId>) {
         let Some(local) = target else {
             return;
         };
         for (field, value) in fields.iter().enumerate() {
-            let path = vec![Step::Field(field)];
+            let mut path = steps.to_vec();
+            path.push(Step::Field(field));
             self.set(&Place { local, path }, *value, NOWHERE);
         }
     }

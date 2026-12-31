@@ -1,6 +1,7 @@
 //! Gives a type of the source its place in the intermediate representation.
 
-use super::{cannot_run_yet, mistake};
+use super::{cannot_run_yet, mistake, variant_owner};
+use crate::check::signature::Signature;
 use crate::check::ty::Ty;
 use crate::check::Facts;
 use crate::diagnostic::{Diagnostic, Position, Result};
@@ -94,6 +95,9 @@ impl<'a> Types<'a> {
             Ty::Named(name) if self.facts.record(name).is_some() => {
                 self.record(name, position, depth).map(Type::Record)
             }
+            Ty::Named(name) if !self.facts.cases(ty).is_empty() => {
+                self.choice(name, position, depth).map(Type::Record)
+            }
             Ty::List(item) => Ok(Type::List(self.list(item))),
             _ => Err(cannot_run_yet(position, &format!("a value of type {ty}"))),
         }
@@ -110,6 +114,59 @@ impl<'a> Types<'a> {
         let Some(depth) = depth.checked_sub(1) else {
             return Err(too_large(name, position));
         };
+        let fields = self.fields(signature, position, depth)?;
+        let size = self.size(&fields);
+        let record = Record {
+            name: name.to_string(),
+            fields,
+            cases: Vec::new(),
+        };
+        let id = self.add(record, size, position)?;
+        self.known.borrow_mut().ids.insert(name.to_string(), id);
+        Ok(id)
+    }
+
+    /// Adds a record for each variant, and then the one that is any of them.
+    fn choice(&self, name: &str, position: Position, depth: usize) -> Result<RecordId> {
+        if let Some(id) = self.known.borrow().ids.get(name) {
+            return Ok(*id);
+        }
+        let Some(depth) = depth.checked_sub(1) else {
+            return Err(too_large(name, position));
+        };
+        let mut cases = Vec::new();
+        let mut largest = 0;
+        for (case, signature) in self.facts.cases(&Ty::Named(name.to_string())) {
+            let fields = self.fields(signature, position, depth)?;
+            let size = self.size(&fields);
+            largest = largest.max(size);
+            let record = Record {
+                name: variant_owner(name, case),
+                fields,
+                cases: Vec::new(),
+            };
+            cases.push(self.add(record, size, position)?);
+        }
+        let number = Local {
+            name: Some("case".to_string()),
+            ty: Type::Int,
+        };
+        let record = Record {
+            name: name.to_string(),
+            fields: vec![number],
+            cases,
+        };
+        let id = self.add(record, largest + 1, position)?;
+        self.known.borrow_mut().ids.insert(name.to_string(), id);
+        Ok(id)
+    }
+
+    fn fields(
+        &self,
+        signature: &Signature,
+        position: Position,
+        depth: usize,
+    ) -> Result<Vec<Local>> {
         let mut fields = Vec::new();
         for param in &signature.params {
             fields.push(Local {
@@ -117,18 +174,22 @@ impl<'a> Types<'a> {
                 ty: self.within(&param.ty, position, depth)?,
             });
         }
-        let mut known = self.known.borrow_mut();
-        let size = fields.iter().map(|field| known.size(field.ty)).sum();
+        Ok(fields)
+    }
+
+    fn size(&self, fields: &[Local]) -> usize {
+        let known = self.known.borrow();
+        fields.iter().map(|field| known.size(field.ty)).sum()
+    }
+
+    fn add(&self, record: Record, size: usize, position: Position) -> Result<RecordId> {
         if size > MAX_VALUES {
-            return Err(too_large(name, position));
+            return Err(too_large(&record.name, position));
         }
+        let mut known = self.known.borrow_mut();
         let id = RecordId(known.records.len());
         known.sizes.push(size);
-        known.records.push(Record {
-            name: name.to_string(),
-            fields,
-        });
-        known.ids.insert(name.to_string(), id);
+        known.records.push(record);
         Ok(id)
     }
 }
@@ -152,7 +213,7 @@ fn without_email(item: &Ty) -> Ty {
 }
 
 fn too_large(name: &str, position: Position) -> Diagnostic {
-    Diagnostic::new(position, format!("the record `{name}` is too large")).with_help(
-        "it can have 1,000 values, with those of the records inside it, and never itself",
-    )
+    Diagnostic::new(position, format!("the type `{name}` is too large")).with_help(format!(
+        "it can have 1,000 values, with those of the types inside it. To hold itself, it needs a list, as in `[{name}]`"
+    ))
 }

@@ -1,7 +1,7 @@
 # 0012. Intermediate representation
 
 **Status:** In progress\
-**Activities:** 2.1, 2.2, 2.16 and 2.21. Activities 2.4 to 2.6, 2.22 and 2.23 extend it.
+**Activities:** 2.1, 2.2, 2.16 and 2.21. Activities 2.4 to 2.6 and 2.22 to 2.24 extend it.
 
 ## Problem
 
@@ -89,7 +89,8 @@ b4:
 | Text | Own memory. UTF-8 that never changes, so copies can share it | 2.4 |
 | Records | Own memory. One place for each field, in the order they are declared | 2.22 |
 | Lists | Own memory. The items, in order and all of one type | 2.23 |
-| Variants, `T?`, `T!` | A number that says which case it is, and its values | 2.5 |
+| Variants | Own memory. A number that says which case it is, and its values | 2.5 |
+| `T?`, `T!` | As variants | 2.24 |
 
 ### Arithmetic
 
@@ -121,11 +122,19 @@ b4:
 28. In an assignment, the positions of the target run first and the value runs after them. Then the item must still exist.
 29. Two lists are equal when they have equal items in the same order.
 
+### Variants
+
+30. A type with variants is a record whose first field is the number of the case, as in `record r2 Shape(case: Int) #0 r0 #1 r1`. Each case is a record of its own, with what it holds. The number is the position of the variant in its declaration, from zero.
+31. `r2#1(3, 6)` builds a case. In a path, `#1` goes into what the case holds, as in `get %1#1.0`. Only code that has confirmed the number can do this, and lowering is who guarantees it.
+32. The number changes only with the whole value, never by itself.
+33. `match` tries its lines in order. The checker has confirmed that no value is left out, so the last line asks nothing. The names in a pattern are copies of what the value holds.
+34. Two values are equal when they are the same case and hold equal values.
+
 ## Errors
 
 - **Something that cannot run yet**, such as `table` before stage 3: `` `table` cannot run yet ``, at its position, with the help "`kariri check` already verifies it". This holds even if nothing uses the declaration. A `type` gives code only for the default values of a record, and `test` blocks are not part of the program.
 - **The program is too large:** `the program is too large`, with the help "divide it into smaller programs".
-- **A record is too large:** ``the record `Line` is too large``, with the limits below.
+- **A type is too large:** ``the type `Line` is too large``, with the limits below. This includes a type that holds itself outside a list.
 - **The verifier refuses the IR:** `the compiler made a mistake in the function sum_to: %3 is read before it has a value`, and a request to report it. The program does not run.
 
 ## Safety and limits
@@ -133,6 +142,7 @@ b4:
 - Lowering goes only as deep as the parser allows, so it cannot exhaust the stack.
 - Each piece of source is lowered once. A short call can still stand for many default values, so a program has at most 1,000,000 locals, instructions and arguments.
 - Records live in the stack. One has at most 1,000 values, with those of the records inside it, and at most 100 records one inside the other. A record that holds itself never fits.
+- A type with variants has the values of its largest one, and one more for the number.
 - A list is one value of the record that holds it, whatever its length.
 - Lowering a program that the checker accepted never crashes the compiler. A case that was forgotten gives the first error above.
 

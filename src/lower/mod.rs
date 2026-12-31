@@ -5,6 +5,7 @@
 
 mod builder;
 mod expressions;
+mod matching;
 mod places;
 mod statements;
 mod types;
@@ -121,6 +122,10 @@ fn lower_item<'a>(item: &'a Item, shared: &'a Shared<'a>) -> Result<Vec<Function
             };
             return lower_defaults(&record_owner(name), fields, &signature.params, shared);
         }
+        ItemKind::Type {
+            name,
+            body: TypeBody::Variants(variants),
+        } => return lower_variants(name, variants, shared),
         // Other types have no code, and tests are not part of the program.
         ItemKind::Type { .. } | ItemKind::Test { .. } => return Ok(Vec::new()),
         ItemKind::Table { .. } => "`table`",
@@ -153,6 +158,22 @@ fn lower_function<'a>(
     lowerer.give_back(result.and(value));
     let name = function.name.clone();
     lowered.push(lowerer.finish(name, function.params.len(), result, position)?);
+    Ok(lowered)
+}
+
+/// Gives the default values of what each variant holds.
+fn lower_variants<'a>(
+    name: &str,
+    variants: &'a [ast::Variant],
+    shared: &'a Shared<'a>,
+) -> Result<Vec<Function>> {
+    let mut lowered = Vec::new();
+    let cases = shared.facts.cases(&Ty::Named(name.to_string()));
+    for (variant, (case, signature)) in variants.iter().zip(cases) {
+        let owner = variant_owner(name, case);
+        let params = &signature.params;
+        lowered.extend(lower_defaults(&owner, &variant.fields, params, shared)?);
+    }
     Ok(lowered)
 }
 
@@ -190,6 +211,11 @@ fn default_name(owner: &str, param: &str) -> String {
 /// name as a record, and this keeps them apart.
 fn record_owner(record: &str) -> String {
     format!("{record}.new")
+}
+
+/// The owner of the default values of a variant.
+fn variant_owner(ty: &str, variant: &str) -> String {
+    format!("{ty}.{variant}")
 }
 
 /// Where `continue` and `break` go.

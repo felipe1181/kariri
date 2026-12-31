@@ -464,6 +464,64 @@ fn a_list_of_emails_is_a_list_of_texts() {
     );
 }
 
+/// A case is confirmed by its number, and the last line needs no question.
+#[test]
+fn a_match_asks_for_one_case_at_a_time() {
+    gives(
+        "type Shape = dot | box(w: Int, h: Int = w)
+         fn f(s: Shape) -> Int {
+           match s {
+             box(w, 2) => w
+             box(_, h) => h
+             dot => 0
+           }
+         }",
+        "record r0 Shape.dot()
+         record r1 Shape.box(w: Int, h: Int)
+         record r2 Shape(case: Int) #0 r0 #1 r1
+
+         fn Shape.box.h(%0 w: Int) -> Int
+         b0:
+         return %0
+
+         fn f(%0 s: r2) -> Int
+         %1: Int
+         %2: Int
+         %3: Bool
+         %4 w: Int
+         %5: Int
+         %6: Bool
+         %7: Int
+         %8: Bool
+         %9 h: Int
+         b0:
+         %2 = get %0.0
+         %3 = equal %2, 1
+         if %3 goto b1 else b3
+         b1:
+         %4 = get %0#1.0
+         %5 = get %0#1.1
+         %6 = equal %5, 2
+         if %6 goto b2 else b3
+         b2:
+         %1 = %4
+         goto b6
+         b3:
+         %7 = get %0.0
+         %8 = equal %7, 1
+         if %8 goto b4 else b5
+         b4:
+         %9 = get %0#1.1
+         %1 = %9
+         goto b6
+         b5:
+         %1 = 0
+         goto b6
+         b6:
+         return %1",
+    );
+}
+
 /// Only code that can change a variable makes a copy of it first.
 #[test]
 fn a_list_is_copied_only_when_it_can_change_on_the_way() {
@@ -485,7 +543,7 @@ fn a_record_has_a_largest_size() {
         format!("type A = {{ {} }}\nfn f(a: A) {{ }}", fields.join(", "))
     };
     assert!(try_lower(&fields(1_000)).is_ok());
-    let error = "2:6: the record `A` is too large";
+    let error = "2:6: the type `A` is too large";
     assert!(try_lower(&fields(1_001)).unwrap_err().contains(error));
 
     // Each record has two of the one before, so the last has 2^40 values.
@@ -504,6 +562,7 @@ fn a_record_has_a_largest_size() {
         deep.clone() + "fn f(a: A100) { }",
         deep.clone() + "fn f(a: A20000) { }",
         "type A = { a: A }\nfn f(a: A) { }".to_string(),
+        "type A = end | next(a: A)\nfn f(a: A) { }".to_string(),
     ] {
         let error = try_lower(&source).unwrap_err();
         assert!(error.contains("is too large"), "{error}");
@@ -536,10 +595,7 @@ fn what_cannot_run_yet_says_so() {
         ("fn f(a: [Id]) { }", "a value of type Id cannot run yet"),
         ("fn f() { let (a, b) = (1, 2) }", "a tuple cannot run yet"),
         ("fn f() -> Float { 2.0.sqrt() }", "`.sqrt()` cannot run yet"),
-        (
-            "fn f() -> Int { match 1 { _ => 2 } }",
-            "`match` cannot run yet",
-        ),
+        ("fn f(a: Int?) { }", "a value of type Int? cannot run yet"),
         ("fn f(a: Str) -> Int { a.len }", "`.len` cannot run yet"),
         (
             "table T { id: Id }\nfn f(a: T) { }",
@@ -554,7 +610,6 @@ fn what_cannot_run_yet_says_so() {
         ("fn f() { let a = {1: 2} }", "a map cannot run yet"),
         ("fn f() { let a = (1, 2) }", "a tuple cannot run yet"),
         ("fn f() { let a = atomic { 1 } }", "`atomic` cannot run yet"),
-        ("fn f() { if 1 is 1 { } }", "`is` cannot run yet"),
         ("fn f() { assert true }", "`assert` cannot run yet"),
     ] {
         let error = try_lower(source).expect_err(source);
@@ -615,6 +670,14 @@ fn h(a: [T], n: Int) -> [[Int]] {
   for t in b { if t.x > n { b[n].ts.push(t) } }
   b[-1].ts[0].x += b.len
   if b == a { [[], [1]] } else { [1..n] }
+}
+type S = dot | box(w: Int, s: [S] = [])
+fn m(s: S, n: Int) -> S {
+  while s is box(w, t) && w < n { return t[0] }
+  match n { 1 => box(w: n)
+  k => match s { box(3, _) => dot
+  box(w, _) => box(w: k + w)
+  dot => s } }
 }"
     .replace(" break", "\nbreak")];
     for entry in fs::read_dir("examples").unwrap() {
